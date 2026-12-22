@@ -696,8 +696,9 @@ async def truncated_long_writes(dut):
 
 @cocotb.test(skip=PARAMS.get("MEM_BURST", 1) < 16)
 async def burst_throughput(dut):
-    """With 16-word bursts the target keeps up with one character per clock
-    on a memory that takes 20 clocks to answer."""
+    """With bursts of 16 words or more the target keeps up with one character
+    per clock on a memory that takes 20 clocks to answer. A last write burst
+    starts once its words have all arrived, so it adds its own length."""
     env = Env(dut, seed=13)
     await env.start()
     env.axil.latency = 20
@@ -711,4 +712,4 @@ async def burst_throughput(dut):
             await RisingEdge(env.clk)
             clocks += 1
         dut._log.info("code %#x: %d bytes in %d clocks", code, n, clocks)
-        assert clocks < n + 150, (code, clocks)
+        assert clocks < n + 134 + env.axil.burst, (code, clocks)

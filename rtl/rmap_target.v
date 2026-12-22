@@ -86,7 +86,7 @@ module rmap_target #(
 
     // Per-command status: stat_done pulses when a command packet has been
     // fully handled (reply EOP/EEP accepted on m_axis, or no reply
-    // required), with the RMAP status code
+    // required, and no memory access left in flight), with the RMAP status code
     // in stat_status. stat_drop pulses for packets discarded without reply,
     // with the reason in stat_drop_cause: 1 header CRC error, 2 incomplete
     // header (or empty packet) ended by EOP, 3 incomplete header (or empty

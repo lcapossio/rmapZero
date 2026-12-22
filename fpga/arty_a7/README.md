@@ -114,7 +114,7 @@ from the PC with the C drivers, loaded through `tests/cosim_shim.c` and
 
 Vivado 2025.2, xc7a100tcsg324-1, whole design (bridge, VexRiscv, crossbars,
 two nodes, one with DMA, memories): 10,803 LUT, 10,461 FF, 27 BRAM tiles, WNS
-+0.216 ns at 100 MHz. On the board (2026-12-22, core 1.2.0, fcapz v0.5.2) all six hardware tests pass; the
++0.216 ns at 100 MHz. On the board (2026-12-23, core 1.2.0, fcapz v0.5.2) all six hardware tests pass; the
 firmware reports its self-test result in a register the test reads, and prints
 its steps, the clock counts below and `PASS` on the UART console.
 

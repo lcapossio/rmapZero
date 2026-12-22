@@ -147,8 +147,8 @@ module rmap_burst_master #(
     // Zero-extended, for ADDR_WIDTH smaller than the burst.
     wire [47:0] addr_ext = {{(50-ADDR_WIDTH){1'b0}}, st_addr};
     wire [8:0]  to_end   = MEM_BURST[8:0] - {{(9-BL){1'b0}}, addr_ext[BL-1:0]};
-    wire [9:0]  held     = {{(8-BL){1'b0}}, count};
-    wire        w_whole  = (held >= {1'b0, to_end});
+    wire [10:0] held     = {{(9-BL){1'b0}}, count};
+    wire        w_whole  = (held >= {2'b00, to_end});
     wire        r_whole  = (rd_left >= {14'd0, to_end});
     wire [8:0]  w_len    = w_whole ? to_end : held[8:0];
     wire [8:0]  r_len    = r_whole ? to_end : rd_left[8:0];

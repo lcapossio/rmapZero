@@ -81,7 +81,7 @@ Parameters: `ADDR_WIDTH` (3..40, default 32), `VERIFY_BYTES` (8..64, default 8: 
 
 The memory address is the 40-bit value `{extended address, address}`. It must fit in `ADDR_WIDTH` bits, and for incrementing accesses `address + bytes` must not exceed 2^`ADDR_WIDTH`; otherwise the command is rejected with status 10.
 
-Data bytes map to 32-bit words with byte strobes. An **incrementing** access walks consecutive byte addresses; one AXI write is issued per word touched (partial strobes at unaligned ends), one AXI read per word read. A **single-address** (non-incrementing) access keeps the word address fixed and walks the byte lanes: byte *i* goes to `(addr & ~3) | ((addr + i) & 3)`. A 32-bit FIFO register at an aligned address therefore receives or supplies whole words, one AXI access per four bytes.
+Data bytes map to 32-bit words with byte strobes. An **incrementing** access walks consecutive byte addresses; each word touched takes one AXI write (partial strobes at unaligned ends) or one AXI read; with bursts, one beat. A **single-address** (non-incrementing) access keeps the word address fixed and walks the byte lanes: byte *i* goes to `(addr & ~3) | ((addr + i) & 3)`. A 32-bit FIFO register at an aligned address therefore receives or supplies whole words, one AXI access per four bytes.
 
 ### Memory bursts
 
@@ -90,7 +90,7 @@ With `MEM_BURST` = 1 the port is AXI4-Lite. Each word is a separate access and t
 With `MEM_BURST` > 1 the port is AXI4, and the target buffers 2 × `MEM_BURST` words so that the stream goes on during the memory access:
 
 - Incrementing reads and incrementing writes without verify use INCR bursts. All other commands (single-address, verified, RMW) stay one word at a time, with bursts of one beat.
-- Bursts are aligned to `MEM_BURST` words: each ends at the next multiple of `MEM_BURST` words or at the command's last word. None crosses a 4 KiB boundary, and the boundaries depend only on the address and length.
+- Bursts are aligned to `MEM_BURST` words: each ends at the next multiple of `MEM_BURST` words or at the command's last word (for a write packet that ends early, the last word received whole). None crosses a 4 KiB boundary, and the memory's speed does not change where bursts begin and end.
 - A write burst starts when all its words have arrived, or when the packet ends. A read burst starts when the buffer has room for it. No word outside the commanded range is read.
 - `WVALID` stays high through a burst, and `RREADY` and `BREADY` are never low while a response is due. There are no IDs, `AxCACHE` or `AxLOCK` outputs (tie them as the interconnect needs), and `RLAST` is not used: beats are counted.
 - Every slave the target can reach must accept bursts, or sit behind a bridge that splits them.

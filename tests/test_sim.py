@@ -131,7 +131,8 @@ def test_crc8():
     {"VERIFY_BYTES": 16, "ADDR_WIDTH": 40},
     {"VERIFY_BYTES": 8, "MEM_BURST": 16},
     {"VERIFY_BYTES": 16, "ADDR_WIDTH": 40, "MEM_BURST": 2},
-], ids=["vb8", "vb16_a40", "burst16", "burst2_a40"])
+    {"VERIFY_BYTES": 8, "MEM_BURST": 256},
+], ids=["vb8", "vb16_a40", "burst16", "burst2_a40", "burst256"])
 def test_target(params):
     name = f"target_vb{params['VERIFY_BYTES']}" + ("_a40" if "ADDR_WIDTH" in params else "")
     name += f"_burst{params['MEM_BURST']}" if "MEM_BURST" in params else ""
