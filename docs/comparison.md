@@ -8,7 +8,7 @@ What each project's code and documents say, read in December 2026. The projects 
 
 | | Initiator | Target | Read-modify-write | Target memory bus | Language | License | Tested on hardware | Flight heritage |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| **rmapZero** | yes | yes | yes | AXI4-Lite, 32 bits | Verilog | Apache-2.0 | yes, both nodes in one FPGA | no |
+| **rmapZero** | yes | yes | yes | AXI4-Lite or AXI4 bursts, 32 bits | Verilog | Apache-2.0 | yes, both nodes in one FPGA | no |
 | [OpenRMAP](https://github.com/open-space-hdl/openrmap) 1.0.0 | yes | yes | yes | AXI4 bursts, 8 to 1024 bits | VHDL | PSI HDL Library License (LGPL with an exception) | target only | no |
 | [Shimafuji RMAP Target](https://github.com/shimafujigit/SpaceWireRMAPTargetIP) 1.22 | no | yes | yes | own bus, 8 to 32 bits | VHDL | MIT | not stated | not stated |
 | [Caduceus](https://github.com/xVect0r/caduceus) | no | yes | no | byte-wide port | Verilog | MIT | no | no |

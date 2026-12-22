@@ -71,11 +71,11 @@ Field order on the wire (MSB first for multi-byte fields). The header CRC covers
 | `m_axis_*` | Reply packets out (N-Char), registered. |
 | `cfg_tla`, `cfg_key` | Target logical address and key (quasi-static). |
 | `auth_*` | Authorisation hook (below). |
-| `m_axi_*` | 32-bit AXI4-Lite master, `ADDR_WIDTH` address bits, one outstanding access. |
+| `m_axi_*` | 32-bit AXI4-Lite master (`MEM_BURST` = 1) or AXI4 master (`MEM_BURST` > 1), `ADDR_WIDTH` address bits, one outstanding access or burst. See [Memory bursts](#memory-bursts). |
 | `stat_done`, `stat_status` | Pulse per handled command with its RMAP status code. |
 | `stat_drop`, `stat_drop_cause` | Pulse per packet discarded without reply, with its cause (codes under [Error handling](#error-handling)). |
 
-Parameters: `ADDR_WIDTH` (3..40, default 32), `VERIFY_BYTES` (8..64, default 8: verified-write buffer size in bytes; the same buffer holds RMW data and mask).
+Parameters: `ADDR_WIDTH` (3..40, default 32), `VERIFY_BYTES` (8..64, default 8: verified-write buffer size in bytes; the same buffer holds RMW data and mask), `MEM_BURST` (1, or a power of two from 2 to 256; default 1: longest burst in 32-bit words).
 
 ### Memory mapping
 
@@ -83,13 +83,36 @@ The memory address is the 40-bit value `{extended address, address}`. It must fi
 
 Data bytes map to 32-bit words with byte strobes. An **incrementing** access walks consecutive byte addresses; one AXI write is issued per word touched (partial strobes at unaligned ends), one AXI read per word read. A **single-address** (non-incrementing) access keeps the word address fixed and walks the byte lanes: byte *i* goes to `(addr & ~3) | ((addr + i) & 3)`. A 32-bit FIFO register at an aligned address therefore receives or supplies whole words, one AXI access per four bytes.
 
+### Memory bursts
+
+With `MEM_BURST` = 1 the port is AXI4-Lite. Each word is a separate access and the packet stream waits for it, so the rate falls with the memory's response time. The burst outputs (`awlen`, `awsize`, `awburst`, `wlast` and the `ar` ones) are constant and may be left open.
+
+With `MEM_BURST` > 1 the port is AXI4, and the target buffers 2 × `MEM_BURST` words so that the stream goes on during the memory access:
+
+- Incrementing reads and incrementing writes without verify use INCR bursts. All other commands (single-address, verified, RMW) stay one word at a time, with bursts of one beat.
+- Bursts are aligned to `MEM_BURST` words: each ends at the next multiple of `MEM_BURST` words or at the command's last word. None crosses a 4 KiB boundary, and the boundaries depend only on the address and length.
+- A write burst starts when all its words have arrived, or when the packet ends. A read burst starts when the buffer has room for it. No word outside the commanded range is read.
+- `WVALID` stays high through a burst, and `RREADY` and `BREADY` are never low while a response is due. There are no IDs, `AxCACHE` or `AxLOCK` outputs (tie them as the interconnect needs), and `RLAST` is not used: beats are counted.
+- Every slave the target can reach must accept bursts, or sit behind a bridge that splits them.
+
+Clocks per data byte in simulation, for the data only: the extra clocks of a 1,024-byte transfer over a 256-byte one, so headers, CRCs and start-up are not counted. The stream never stalls, and the memory is always ready and answers after the given number of clocks:
+
+| Memory response | `MEM_BURST` = 1, write / read | 4 | 16 |
+| ---: | ---: | ---: | ---: |
+| 1 clock | 2.00 / 2.25 | 1.00 / 1.00 | 1.00 / 1.00 |
+| 4 clocks | 2.75 / 3.00 | 1.00 / 1.00 | 1.00 / 1.00 |
+| 10 clocks | 4.25 / 4.50 | 1.00 / 1.00 | 1.00 / 1.00 |
+| 20 clocks | 6.75 / 7.00 | 1.63 / 1.56 | 1.00 / 1.00 |
+
+One clock per byte is the most the 8-bit stream can carry: 100 MB/s at 100 MHz.
+
 ### Command execution
 
 | Command | Behaviour |
 | --- | --- |
-| Write, no verify | Data is written to memory **as it arrives**, before the data CRC is known. A memory error stops further writes. |
+| Write, no verify | Data is written to memory **as it arrives**, before the data CRC is known (with bursts, up to `MEM_BURST` words later). A memory error stops further writes; with bursts, the other words of the failed burst are still offered to the memory. |
 | Write, verify | Data (up to `VERIFY_BYTES`) is buffered; memory is written only after the data CRC and EOP have been checked. |
-| Read | After the header and the EOP, the first word is read *before* the reply is started, so an error on it can be reported in the reply status. Further words are read while the reply data streams out. |
+| Read | After the header and the EOP, the first word is read *before* the reply is started, so an error on it can be reported in the reply status. Further words are read while the reply data streams out; with bursts they are read ahead. |
 | Read-modify-write | Data and mask (2 × n bytes, n ≤ 4) are buffered; after the EOP each word is read, `new = (data & mask) \| (old & ~mask)` is written, and the reply returns the old data. AXI4-Lite has no locked access, so atomicity with respect to other bus masters is not guaranteed. |
 
 ### Error handling
@@ -137,7 +160,7 @@ A reply is sent when the instruction's reply bit is set (always for reads and RM
 - The reply SpaceWire address is the command's reply address field with **leading `0x00` bytes removed** (5.1.6c); a non-empty all-zero field gives a single `0x00` (5.1.6d). A reply address length of 0 gives no reply path.
 - The TLA field returns the command's TLA field (5.3.2.7 also allows a target to return its own logical address instead).
 - A read/RMW reply with a non-zero status has data length 0 and still carries the data CRC byte (`0x00`).
-- If an AXI read error happens after the first word, the reply header (status 0, full data length) and the data so far have already been sent; the reply is then terminated with **EEP**, and `stat_status` reports 1.
+- If an AXI read error happens after the first word, the reply header (status 0, full data length) and the data so far have already been sent; the reply is then terminated with **EEP**, and `stat_status` reports 1. With bursts, words after the failed one may already have been read; they are discarded.
 
 ### Authorisation hook
 
@@ -245,6 +268,7 @@ Parameters:
 | --- | --- | --- |
 | `ADDR_WIDTH` | 32 | Target AXI address width (3..40). |
 | `VERIFY_BYTES` | 8 | Target verify buffer (8..64). |
+| `MEM_BURST` | 1 | Longest burst of the target's memory master, in words: 1 = AXI4-Lite, 2..256 (power of two) = AXI4. See [Memory bursts](#memory-bursts). |
 | `MAX_PATH` | 8 | Initiator path bytes (1..31). |
 | `PIO_ENABLE` | 1 | 1 = PIO FIFOs, 0 = external `s_wr` / `m_rd`. |
 | `PIO_DEPTH_LOG2` | 6 | PIO FIFO depth: `2^n` 32-bit entries per direction. |
@@ -391,7 +415,7 @@ The RMAP target does not use the DMA: it has its own memory master, `m_axi`.
 | `DMA_OUTSTANDING` | 1 | AXI4 bursts in flight per direction (1, 2, 4). |
 | `CLK_HZ` | 100000000 | Clock frequency, for the DMA's interrupt timer. |
 
-`ADDR_WIDTH`, `VERIFY_BYTES` and `MAX_PATH` are as in `rmap_node_axil`. The DMA's registers have their own 64 KB slave port, `s_dma`, and interrupt, `dma_irq` (register map: axidmaZero's `docs/abi_lite.md`). DMA addresses are 32 bits and buffers are 4-byte aligned. The axidmaZero headers must be on the include path (`python build.py dma-headers`).
+`ADDR_WIDTH`, `VERIFY_BYTES`, `MEM_BURST` and `MAX_PATH` are as in `rmap_node_axil`. The DMA's registers have their own 64 KB slave port, `s_dma`, and interrupt, `dma_irq` (register map: axidmaZero's `docs/abi_lite.md`). DMA addresses are 32 bits and buffers are 4-byte aligned. The axidmaZero headers must be on the include path (`python build.py dma-headers`).
 
 Running a command (`sw/rmap_dma.c` does all of this):
 

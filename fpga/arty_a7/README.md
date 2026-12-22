@@ -15,7 +15,7 @@ over JTAG.
      -> AXI4 burst splitter -s0                                |
    VexRiscv (fw/main.c) -----s1    rmap_board_xbar    m1--- memory A (16 KB)
    node A RMAP target -------s2  (axiZero, AXI4-Lite, m2--- memory B (16 KB)
-   node B RMAP target -------s3   register slices)    m0--- rmap_board_regbus
+   node B target -> splitter-s3   register slices)    m0--- rmap_board_regbus
    node A DMA -> splitter ---s4                              |- system registers
                                                              |- node A RMAP registers
    node A  <== D/S ==>  node B                               |- node A SpaceWire CSR
@@ -26,12 +26,13 @@ over JTAG.
 
 Node A is an `rmap_node_axil_dma`: its initiator's data moves by DMA between
 memory A and the link. Node B is an `rmap_node_axil` with PIO, so the
-two can be compared.
+two can be compared. Node B's target uses 16-word AXI4 bursts (`MEM_BURST`),
+node A's single AXI4-Lite accesses.
 
 Everything runs on the 100 MHz board clock. `rtl/rmap_board_sys.v` is the
 vendor-neutral system (simulated in the regression); `rtl/arty_a7_rmap_top.v`
 adds the Xilinx-specific parts: the BSCANE2-based bridge, reset synchroniser
-and pins. The bridge and the DMA issue AXI4 bursts; `rtl/rmap_board_axi2lite.v` splits
+and pins. The bridge, the DMA and node B's target issue AXI4 bursts; `rtl/rmap_board_axi2lite.v` splits
 them into single AXI4-Lite beats in front of the crossbar, whose own AXI4 to
 AXI4-Lite adapter forwards only the first beat of a burst.
 
@@ -112,15 +113,16 @@ from the PC with the C drivers, loaded through `tests/cosim_shim.c` and
 ### Results
 
 Vivado 2025.2, xc7a100tcsg324-1, whole design (bridge, VexRiscv, crossbars,
-two nodes, one with DMA, memories): 10,414 LUT, 10,177 FF, 27 BRAM tiles, WNS
-+0.376 ns at 100 MHz. On the board (2026-12-22, core 1.2.0, fcapz v0.5.2) all six hardware tests pass; the
+two nodes, one with DMA, memories): 10,803 LUT, 10,461 FF, 27 BRAM tiles, WNS
++0.216 ns at 100 MHz. On the board (2026-12-22, core 1.2.0, fcapz v0.5.2) all six hardware tests pass; the
 firmware reports its self-test result in a register the test reads, and prints
 its steps, the clock counts below and `PASS` on the UART console.
 
 DMA against PIO, measured on the board: one 2,048-byte RMAP command (writes
 with reply) to the other node's memory, 100 Mbit/s link, 100 MHz clock,
 VexRiscv running the C drivers, timed from the driver call to its return. The
-link carries at most 10 MB/s of data at this rate.
+link carries at most 10 MB/s of data at this rate, so node B's target bursts do
+not change these figures.
 
 | Transfer | DMA (node A)             | PIO (node B)             | DMA is |
 |----------|--------------------------|--------------------------|--------|

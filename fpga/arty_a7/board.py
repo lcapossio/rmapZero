@@ -48,8 +48,9 @@ XBAR_YAML = BOARD / "rmap_board_xbar.yaml"
 XBAR_V = [BOARD / "rtl" / f"{name}.v" for name in ("rmap_board_xbar", "rmap_board_regbus")]
 
 RMAP_RTL = [ROOT / "rtl" / f for f in (
-    "rmap_crc8.v", "rmap_axil_master.v", "rmap_target.v", "rmap_initiator.v",
-    "rmap_rx_demux.v", "rmap_tx_arb.v", "rmap_node.v", "rmap_sync_fifo.v", "rmap_pio.v",
+    "rmap_crc8.v", "rmap_axil_master.v", "rmap_sync_fifo.v", "rmap_burst_master.v",
+    "rmap_target.v", "rmap_initiator.v", "rmap_rx_demux.v", "rmap_tx_arb.v", "rmap_node.v",
+    "rmap_pio.v",
     "rmap_axil_regs.v", "rmap_node_axil.v")]
 DMA_RTL = [ROOT / "rtl" / f for f in ("rmap_dma_adapt.v", "rmap_node_axil_dma.v")] + [
     AXDZ / "rtl" / f for f in (

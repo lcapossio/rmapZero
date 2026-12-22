@@ -186,6 +186,8 @@ class NCharSink:
 class AxilMemory:
     """AXI4-Lite slave over a byte Memory, with random delays and errors."""
 
+    CHECK = (("aw", ("awaddr",)), ("w", ("wdata", "wstrb")), ("ar", ("araddr",)))
+
     def __init__(self, dut, prefix, clk, mem: Memory, delay_prob=0.0, seed=3):
         self.clk = clk
         self.dut = dut
@@ -204,8 +206,7 @@ class AxilMemory:
         _sig(dut, prefix, "rdata").value = 0
         cocotb.start_soon(self._write_loop())
         cocotb.start_soon(self._read_loop())
-        for ch, payload in (("aw", ("awaddr",)), ("w", ("wdata", "wstrb")),
-                            ("ar", ("araddr",))):
+        for ch, payload in self.CHECK:
             cocotb.start_soon(self._check_hold(ch, payload))
 
     def s(self, name):
@@ -282,6 +283,113 @@ class AxilMemory:
             self.s("rvalid").value = 1
             await wait_ready(self.clk, self.s("rready"), f"AXI-Lite R {ar:#x}")
             self.s("rvalid").value = 0
+
+
+def aligned_bursts(addr, nbytes, burst):
+    """(address, beats) of the bursts of an incrementing access: each ends at
+    a multiple of `burst` words or at the last word."""
+    out = []
+    a, end = addr & ~3, (addr + nbytes + 3) & ~3
+    while a < end:
+        n = min(end, (a // (4 * burst) + 1) * 4 * burst)
+        out.append((a, (n - a) // 4))
+        a = n
+    return out
+
+
+class AxiMemory(AxilMemory):
+    """AxilMemory for the target's AXI4 port (INCR bursts, no IDs). AW and W
+    are accepted in any order; `log`, `reads` and `writes` count beats,
+    `bursts` lists ("r" / "w", address, beats). latency: clocks before the
+    first read beat and before each write response. Checks the burst rules,
+    WLAST, that nothing stalled changes and that R and B are never stalled."""
+
+    CHECK = (("aw", ("awaddr", "awlen", "awsize", "awburst")),
+             ("w", ("wdata", "wstrb", "wlast")),
+             ("ar", ("araddr", "arlen", "arsize", "arburst")))
+
+    def __init__(self, dut, prefix, clk, mem, delay_prob=0.0, seed=3, burst=16, latency=0):
+        self.burst, self.latency = burst, latency
+        self.bursts = []
+        super().__init__(dut, prefix, clk, mem, delay_prob, seed)
+
+    def _addr(self, ch):
+        addr, length, size, kind = (int(self.s(ch + n).value)
+                                    for n in ("addr", "len", "size", "burst"))
+        beats = length + 1
+        assert (size, kind, addr & 3) == (2, 1, 0), (ch, hex(addr), size, kind)
+        assert beats <= self.burst, f"{ch} burst of {beats} beats"
+        assert (addr & 0xFFF) + 4 * beats <= 0x1000, f"{ch} burst crosses 4 KiB: {addr:#x}"
+        return addr, beats
+
+    async def _write_loop(self):
+        while True:
+            aw, beats, last = None, [], False
+            while aw is None or not last:
+                self.s("awready").value = int(aw is None and self.rng.random() >= self.delay_prob)
+                self.s("wready").value = int(not last and self.rng.random() >= self.delay_prob)
+                await RisingEdge(self.clk)
+                if self.s("awvalid").value == 1 and self.s("awready").value == 1:
+                    aw = self._addr("aw")
+                if self.s("wvalid").value == 1 and self.s("wready").value == 1:
+                    beats.append((int(self.s("wdata").value), int(self.s("wstrb").value)))
+                    last = self.s("wlast").value == 1
+            self.s("awready").value = 0
+            self.s("wready").value = 0
+            addr, n = aw
+            assert len(beats) == n, f"AWLEN {n} beats at {addr:#x}, WLAST after {len(beats)}"
+            self.bursts.append(("w", addr, n))
+            bad = False
+            for k, (data, strb) in enumerate(beats):
+                a = addr + 4 * k
+                self.writes += 1
+                self.log.append((a, data, strb))
+                if self.mem.word_err(a, write=True):
+                    bad = True
+                    continue
+                for lane in range(4):
+                    if strb >> lane & 1:
+                        self.mem.write(a + lane, (data >> (8 * lane)) & 0xFF)
+            for _ in range(self.latency):
+                await RisingEdge(self.clk)
+            await self._delay()
+            self.s("bresp").value = self.err_resp if bad else 0
+            self.s("bvalid").value = 1
+            await RisingEdge(self.clk)
+            assert self.s("bready").value == 1, "BREADY low"
+            self.s("bvalid").value = 0
+
+    async def _read_loop(self):
+        while True:
+            self.s("arready").value = int(self.rng.random() >= self.delay_prob)
+            await RisingEdge(self.clk)
+            if self.s("arvalid").value != 1 or self.s("arready").value != 1:
+                continue
+            self.s("arready").value = 0
+            addr, n = self._addr("ar")
+            self.bursts.append(("r", addr, n))
+            for _ in range(self.latency):
+                await RisingEdge(self.clk)
+            for k in range(n):
+                await self._delay()
+                a = addr + 4 * k
+                self.reads += 1
+                err = self.mem.word_err(a)
+                self.s("rdata").value = 0xDEADDEAD if err else sum(
+                    self.mem.read(a + lane) << (8 * lane) for lane in range(4))
+                self.s("rresp").value = self.err_resp if err else 0
+                self.s("rvalid").value = 1
+                await RisingEdge(self.clk)
+                assert self.s("rready").value == 1, "RREADY low"
+                self.s("rvalid").value = 0
+
+
+def target_memory(dut, clk, mem, delay_prob, seed):
+    """The memory on the target's m_axi port, by the design's MEM_BURST."""
+    burst = int(dut.MEM_BURST.value)
+    if burst > 1:
+        return AxiMemory(dut, "m_axi", clk, mem, delay_prob, seed, burst=burst)
+    return AxilMemory(dut, "m_axi", clk, mem, delay_prob, seed)
 
 
 class AxiBurstMemory:

@@ -30,6 +30,8 @@ SPW = ROOT / "third_party" / "spacewire_reloaded" / "rtl" / "verilog"
 RMAP_SOURCES = [RTL / f for f in (
     "rmap_crc8.v",
     "rmap_axil_master.v",
+    "rmap_sync_fifo.v",
+    "rmap_burst_master.v",
     "rmap_target.v",
     "rmap_initiator.v",
     "rmap_rx_demux.v",
@@ -37,8 +39,9 @@ RMAP_SOURCES = [RTL / f for f in (
     "rmap_node.v",
 )]
 
+TARGET_SOURCES = RMAP_SOURCES[:5]          # up to rmap_target.v
+
 AXIL_SOURCES = RMAP_SOURCES + [RTL / f for f in (
-    "rmap_sync_fifo.v",
     "rmap_pio.v",
     "rmap_axil_regs.v",
     "rmap_node_axil.v",
@@ -126,10 +129,13 @@ def test_crc8():
 @pytest.mark.parametrize("params", [
     {"VERIFY_BYTES": 8},
     {"VERIFY_BYTES": 16, "ADDR_WIDTH": 40},
-], ids=["vb8", "vb16_a40"])
+    {"VERIFY_BYTES": 8, "MEM_BURST": 16},
+    {"VERIFY_BYTES": 16, "ADDR_WIDTH": 40, "MEM_BURST": 2},
+], ids=["vb8", "vb16_a40", "burst16", "burst2_a40"])
 def test_target(params):
     name = f"target_vb{params['VERIFY_BYTES']}" + ("_a40" if "ADDR_WIDTH" in params else "")
-    run_bench(name, "rmap_target", "cocotb_rmap_target", RMAP_SOURCES[:3], params)
+    name += f"_burst{params['MEM_BURST']}" if "MEM_BURST" in params else ""
+    run_bench(name, "rmap_target", "cocotb_rmap_target", TARGET_SOURCES, params)
 
 
 def test_initiator():
@@ -139,6 +145,10 @@ def test_initiator():
 
 def test_node():
     run_bench("node", "rmap_node", "cocotb_rmap_node", RMAP_SOURCES)
+
+
+def test_node_burst():
+    run_bench("node_burst", "rmap_node", "cocotb_rmap_node", RMAP_SOURCES, {"MEM_BURST": 4})
 
 
 def test_interop_corpus_current():
@@ -266,7 +276,8 @@ def dma_driver_lib(dma_headers):
 
 @pytest.mark.parametrize("params", [
     {},
-    {"DMA_MAX_LEN": 256, "DMA_MAX_BURST": 4, "DMA_OUTSTANDING": 2, "ADDR_WIDTH": 40},
+    {"DMA_MAX_LEN": 256, "DMA_MAX_BURST": 4, "DMA_OUTSTANDING": 2, "ADDR_WIDTH": 40,
+     "MEM_BURST": 8},
 ], ids=["default", "small"])
 def test_dma_node(dma_driver_lib, dma_headers, params):
     run_bench("dma_node" + ("_small" if params else ""), "rmap_node_axil_dma",

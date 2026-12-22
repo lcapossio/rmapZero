@@ -16,7 +16,7 @@ How to build, test and use the cores. Their exact behaviour and the register map
 
 - **RMAP target**: read (single address and incrementing), write (single/incrementing, with or without verify, with or without reply) and read-modify-write. Non-verified writes stream to memory as the data arrives; verified writes and RMW are buffered and only touch memory after the data CRC and EOP check.
 - **Full target error handling**: all RMAP status codes (1-7, 9-12), silent discard of corrupt or non-RMAP headers with the cause recorded, reply address leading-zero stripping, 12-byte reply addresses.
-- **AXI4-Lite master** on the target, 32-bit data, 3- to 40-bit address (the 8-bit extended address plus the 32-bit address), byte-lane strobes for unaligned and odd-length accesses. Single-address accesses walk the byte lanes of one fixed word, which suits 32-bit FIFO registers.
+- **AXI4-Lite or AXI4 master** on the target ([`MEM_BURST`](rmap_spec.md#memory-bursts)), 32-bit data, 3- to 40-bit address (the 8-bit extended address plus the 32-bit address), byte-lane strobes for unaligned and odd-length accesses. Single-address accesses walk the byte lanes of one fixed word, which suits 32-bit FIFO registers.
 - **Authorisation hook**: a request/acknowledge port, with every header field (TLA, instruction, key, ILA, TID, address, length), lets user logic accept or reject each well-formed command (status 10).
 - **RMAP initiator**: any command code, target SpaceWire address up to 31 bytes, reply address up to 12 bytes; reply matching on ILA, instruction and transaction ID, with invalid replies (reserved packet type or reserved byte) discarded; programmable reply timeout, started when the command EOP leaves; reply data streamed out with consistent framing, and detection of reply CRC, truncation and length errors; the cause of every discarded packet recorded.
 - **RMAP node**: initiator and target on one link, with a packet demultiplexer (commands to the target, replies to the initiator, other protocols to a user port) and a packet-level round-robin transmit arbiter. With the target disabled the node is an initiator-only node.
@@ -30,7 +30,7 @@ How to build, test and use the cores. Their exact behaviour and the register map
 
 ```
             +--------------+   commands   +--------------+
- s_axis --->| rmap_rx_demux|------------->| rmap_target  |---> m_axi (AXI4-Lite)
+ s_axis --->| rmap_rx_demux|------------->| rmap_target  |---> m_axi (AXI4-Lite or AXI4)
  (from SpW) |              |   replies    +--------------+
             |              |---------+          | replies
             |              | other   |          v
@@ -51,11 +51,12 @@ How to build, test and use the cores. Their exact behaviour and the register map
 | `rmap_pio` | 32-bit register PIO FIFOs to/from the initiator's byte streams. |
 | `rmap_sync_fifo` | Single-clock first-word-fall-through FIFO (vendor substitution point). |
 | `rmap_node` | Initiator + target sharing one SpaceWire link (stream interfaces). |
-| `rmap_target` | RMAP target with AXI4-Lite master (uses `rmap_axil_master`). |
+| `rmap_target` | RMAP target with an AXI4-Lite master (`rmap_axil_master`) or, with `MEM_BURST` > 1, an AXI4 burst master (`rmap_burst_master`). |
 | `rmap_initiator` | RMAP initiator. |
 | `rmap_rx_demux` | Routes received packets by protocol ID and packet type. |
 | `rmap_tx_arb` | Merges transmit packets, round robin, never interleaving packets. |
 | `rmap_axil_master` | Single-outstanding 32-bit AXI4-Lite master. |
+| `rmap_burst_master` | 32-bit AXI4 master with a word FIFO, for the target's bursts. |
 | `rmap_crc8` | RMAP CRC-8 byte update (combinational). |
 
 The SpaceWire side of every block uses the SpaceWire Reloaded N-Char stream: one character per beat, with the end of packet marked by an extra `tlast` beat whose `tdata`/`tuser[0]` is `0` for EOP and `1` for EEP. The full behaviour is specified in [docs/rmap_spec.md](rmap_spec.md).
@@ -126,6 +127,7 @@ rmap_target #(.ADDR_WIDTH(32), .VERIFY_BYTES(8)) u_tgt (
     .auth_ext_addr(), .auth_addr(), .auth_len(),
     .stat_done(), .stat_status(), .stat_drop(), .stat_drop_cause(),
     .m_axi_awaddr(...), /* ... AXI4-Lite master ... */ .m_axi_rready(...)
+    /* AXI4 bursts: set MEM_BURST and connect m_axi_awlen, awsize, awburst, wlast, arlen, arsize, arburst */
 );
 ```
 
