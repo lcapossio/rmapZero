@@ -1,0 +1,35 @@
+# Copyright (C) 2026 Leonardo Capossio - bard0 design
+# SPDX-License-Identifier: Apache-2.0
+# Author: Leonardo Capossio - bard0 design - hello@bard0.com
+#
+# Coverage points of rtl/ that the regression does not hit, checked by
+# `python build.py coverage` (and CI): every line, branch and expression
+# point missed must be listed here, and every entry must still be missed.
+# An entry is "file | type | point | source line", matched on the text of
+# the source line, not its number. The reason is on the comment above.
+
+# FSM default arms: every state value is decoded, so they cannot be reached.
+rmap_axil_master.v | line | case | default: state <= S_IDLE;
+rmap_initiator.v | line | case | default: tstate <= T_IDLE;
+rmap_initiator.v | line | case | default: rstate <= R_HDR;
+rmap_rx_demux.v | line | case | default: state <= S_COLLECT;
+rmap_target.v | line | case | default: state <= S_HDR;
+# Header-field decode: hidx never reaches a value without an arm.
+rmap_target.v | line | case | default: ;
+
+# A pending CORE_RST and a command in progress exclude each other: START
+# needs !rst_req, and CORE_RST is refused while busy.
+rmap_axil_regs.v | branch | else | end else if (!busy)
+rmap_axil_regs.v | expr | (busy==1) => 0 | end else if (!busy)
+
+# S_WR_WAIT is entered only from S_EXEC, which runs with status OK and leaves
+# to S_REPLY on a memory error.
+rmap_target.v | expr | ((status == ST_OK)==0) => 0 | if (mem_fail && status == ST_OK)
+
+# A memory error and the clearing of mem_req come with the same mem_ack.
+rmap_target.v | branch | else | if (!mem_req) begin
+rmap_target.v | expr | (mem_req==1) => 0 | if (!mem_req) begin
+
+# Exercised (reply address 01 02 03 04) but not counted: Verilator evaluates
+# the counter of this unrolled combinational loop after the loop has ended.
+rmap_target.v | expr | ((ri < ra_bytes)==1 && (h_ra[(32'sh8 * ri)[6:0]+:8] != 8'h0)==1) => 1 | if ((ri < ra_bytes) && (h_ra[8*ri +: 8] != 8'h00))

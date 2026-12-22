@@ -1,0 +1,97 @@
+# Copyright (C) 2026 Leonardo Capossio - bard0 design
+# SPDX-License-Identifier: Apache-2.0
+# Author: Leonardo Capossio - bard0 design - hello@bard0.com
+#
+# axiZero configuration of the Arty A7 board system buses (rmap_board_sys).
+# Regenerate fpga/arty_a7/rtl/rmap_board_xbar.v and rmap_board_regbus.v with
+# `python build.py xbar` (needs an axiZero checkout, Java and sbt; see
+# fpga/arty_a7/README.md). The address map is mirrored in
+# fpga/arty_a7/board_map.py.
+#
+# Two levels: rmap_board_xbar connects the five masters to the memories and to
+# one register window, rmap_board_regbus decodes that window. A single 5 x 8
+# crossbar misses 100 MHz: its grant and READY logic spans all slaves in one
+# clock.
+#
+# All ports are AXI4-Lite. The AXI4 bursts of the debug port and the DMA are
+# split into single beats by rtl/rmap_board_axi2lite.v in front of s0 and s4:
+# axiZero's AXI4 -> AXI4-Lite adapter does not support bursts. Every slave port
+# has a register slice: without them the arbiter grant runs through the
+# address mux into the slaves' read decode and misses 100 MHz.
+
+designs:
+  - name: rmap_board_xbar
+    arbitration: round_robin
+    max_outstanding: 1
+    masters:
+      - type: lite          # s0: fcapz EJTAG-AXI bridge, through rmap_board_axi2lite
+        addr_width: 32
+        data_width: 32
+      - type: lite          # s1: VexRiscv (single-beat)
+        addr_width: 32
+        data_width: 32
+      - type: lite          # s2: node A RMAP target memory master
+        addr_width: 32
+        data_width: 32
+      - type: lite          # s3: node B RMAP target memory master
+        addr_width: 32
+        data_width: 32
+      - type: lite          # s4: node A DMA memory master, through rmap_board_axi2lite; memory A only
+        addr_width: 32
+        data_width: 32
+        connects_to: [1]
+    slaves:
+      - base: 0x4000_0000   # m0: register window (rmap_board_regbus)
+        size: 0x40000
+        type: lite
+        data_width: 32
+        reg_slice: true
+      - base: 0x4004_0000   # m1: memory A (16 KB)
+        size: 0x4000
+        type: lite
+        data_width: 32
+        reg_slice: true
+      - base: 0x4005_0000   # m2: memory B (16 KB)
+        size: 0x4000
+        type: lite
+        data_width: 32
+        reg_slice: true
+
+  - name: rmap_board_regbus
+    arbitration: round_robin
+    max_outstanding: 1
+    masters:
+      - type: lite          # s0: rmap_board_xbar m0
+        addr_width: 32
+        data_width: 32
+    slaves:
+      - base: 0x4000_0000   # m0: system registers
+        size: 0x1000
+        type: lite
+        data_width: 32
+        reg_slice: true
+      - base: 0x4001_0000   # m1: node A rmap_node_axil_dma registers
+        size: 0x1000
+        type: lite
+        data_width: 32
+        reg_slice: true
+      - base: 0x4001_1000   # m2: node A spw_axi_top CSR
+        size: 0x1000
+        type: lite
+        data_width: 32
+        reg_slice: true
+      - base: 0x4002_0000   # m3: node B rmap_node_axil registers
+        size: 0x1000
+        type: lite
+        data_width: 32
+        reg_slice: true
+      - base: 0x4002_1000   # m4: node B spw_axi_top CSR
+        size: 0x1000
+        type: lite
+        data_width: 32
+        reg_slice: true
+      - base: 0x4003_0000   # m5: node A DMA registers
+        size: 0x10000
+        type: lite
+        data_width: 32
+        reg_slice: true

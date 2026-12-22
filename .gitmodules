@@ -1,0 +1,18 @@
+[submodule "third_party/spacewire_reloaded"]
+	path = third_party/spacewire_reloaded
+	url = https://github.com/lcapossio/spacewire_reloaded
+[submodule "third_party/fcapz"]
+	path = third_party/fcapz
+	url = https://github.com/lcapossio/fpgacapZero.git
+[submodule "third_party/gen740_spw_rmap"]
+	path = third_party/gen740_spw_rmap
+	url = https://github.com/gen740/spw_rmap.git
+[submodule "third_party/openrmap"]
+	path = third_party/openrmap
+	url = https://github.com/open-space-hdl/openrmap.git
+[submodule "third_party/open_logic_ft"]
+	path = third_party/open_logic_ft
+	url = https://github.com/open-space-hdl/open-logic-ft.git
+[submodule "third_party/axidmaZero"]
+	path = third_party/axidmaZero
+	url = https://github.com/lcapossio/axidmaZero.git

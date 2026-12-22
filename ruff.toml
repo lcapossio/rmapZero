@@ -1,0 +1,12 @@
+# Copyright (C) 2026 Leonardo Capossio - bard0 design
+# SPDX-License-Identifier: Apache-2.0
+# Author: Leonardo Capossio - bard0 design - hello@bard0.com
+#
+# Python lint, run by `python build.py lint`: the pyflakes rules (unused
+# imports and variables, undefined names, and similar mistakes).
+
+target-version = "py311"
+extend-exclude = ["third_party"]
+
+[lint]
+select = ["F"]

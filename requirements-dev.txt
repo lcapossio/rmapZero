@@ -1,0 +1,5 @@
+# Python packages for the cocotb regression (python build.py test).
+# cocotb pinned to 2.0.x, the series used and tested here.
+cocotb~=2.0.1
+pytest
+cocotbext-axi==0.1.28

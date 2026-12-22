@@ -1,0 +1,16 @@
+# Copyright (C) 2026 Leonardo Capossio - bard0 design
+# SPDX-License-Identifier: Apache-2.0
+# Author: Leonardo Capossio - bard0 design - hello@bard0.com
+#
+# PolarFire SoC Discovery Kit (MPFS095T-1FCSG325E) I/O: bank voltages and
+# pins of mpfs_disco_rmap_top. The 50 MHz oscillator, SWITCH1 and the
+# user LEDs (active high) are all on Bank 0 (1.8 V).
+
+set_iobank -bank_name Bank0 -vcci 1.80 -fixed true -update_iostd true
+
+set_io -port_name REF_CLK_50MHz -pin_name R18 -fixed true -io_std LVCMOS18 -DIRECTION INPUT
+set_io -port_name SWITCH1       -pin_name T19 -fixed true -io_std LVCMOS18 -DIRECTION INPUT
+set_io -port_name LED1          -pin_name T18 -fixed true -io_std LVCMOS18 -DIRECTION OUTPUT
+set_io -port_name LED2          -pin_name V17 -fixed true -io_std LVCMOS18 -DIRECTION OUTPUT
+set_io -port_name LED3          -pin_name U20 -fixed true -io_std LVCMOS18 -DIRECTION OUTPUT
+set_io -port_name LED4          -pin_name U21 -fixed true -io_std LVCMOS18 -DIRECTION OUTPUT

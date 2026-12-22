@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 530" role="img" aria-labelledby="title desc" font-family="'Segoe UI', system-ui, -apple-system, Helvetica, Arial, sans-serif">
+  <!-- Copyright (C) 2026 Leonardo Capossio - bard0 design. SPDX-License-Identifier: Apache-2.0 -->
+  <title id="title">rmapZero: RMAP node with DMA</title>
+  <desc id="desc">The CPU controls the registers and the DMA over AXI4-Lite. The registers and the DMA feed the RMAP initiator. The DMA (AXI4) and the RMAP target (AXI4-Lite) access memory. Packet routing joins the initiator and the target to the SpaceWire link over 8-bit AXI-Stream.</desc>
+  <defs>
+    <marker id="blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#58a6ff"/></marker>
+    <marker id="pink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#f778ba"/></marker>
+    <marker id="teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#2dd4bf"/></marker>
+    <marker id="grey" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#9da7b3"/></marker>
+  </defs>
+
+  <rect x="1" y="1" width="1198" height="528" rx="18" fill="#0d1117" stroke="#30363d" stroke-width="2"/>
+  <rect x="285" y="40" width="660" height="420" rx="16" fill="#161b22" stroke="#3d444d" stroke-width="1.5"/>
+  <text x="309" y="73" font-size="16" font-weight="600" fill="#9da7b3" font-family="ui-monospace, Consolas, Menlo, monospace">rmap_node_axil_dma</text>
+
+  <!-- Connections -->
+  <g fill="none" stroke-width="2.5" stroke-linejoin="round">
+    <g stroke="#58a6ff">
+      <path d="M210 130H319" marker-end="url(#blue)"/>
+      <path d="M210 160H240Q250 160 250 170V233Q250 243 260 243H319" marker-end="url(#blue)"/>
+      <path d="M560 412H211" marker-end="url(#blue)"/>
+    </g>
+    <path d="M320 283H260Q250 283 250 293V368Q250 378 240 378H211" stroke="#f778ba" marker-end="url(#pink)"/>
+    <path d="M500 142H520Q530 142 530 152V175Q530 185 540 185H559" stroke="#9da7b3" marker-end="url(#grey)"/>
+    <g stroke="#2dd4bf">
+      <path d="M501 263H520Q530 263 530 253V229Q530 219 540 219H559" marker-start="url(#teal)" marker-end="url(#teal)"/>
+      <path d="M731 202H789" marker-start="url(#teal)" marker-end="url(#teal)"/>
+      <path d="M731 395H789" marker-start="url(#teal)" marker-end="url(#teal)"/>
+      <path d="M921 298H989" marker-start="url(#teal)" marker-end="url(#teal)"/>
+    </g>
+  </g>
+
+  <!-- Blocks -->
+  <g stroke-width="2">
+    <rect x="40" y="100" width="170" height="84" rx="12" fill="#21262d" stroke="#6e7681"/>
+    <rect x="40" y="353" width="170" height="84" rx="12" fill="#21262d" stroke="#6e7681"/>
+    <rect x="320" y="100" width="180" height="84" rx="12" fill="#271d42" stroke="#a78bfa"/>
+    <rect x="320" y="221" width="180" height="84" rx="12" fill="#0f2f24" stroke="#3fb950"/>
+    <rect x="560" y="160" width="170" height="84" rx="12" fill="#12294a" stroke="#58a6ff"/>
+    <rect x="560" y="353" width="170" height="84" rx="12" fill="#12294a" stroke="#58a6ff"/>
+    <rect x="790" y="160" width="130" height="277" rx="12" fill="#12294a" stroke="#58a6ff"/>
+    <rect x="990" y="256" width="170" height="84" rx="12" fill="#21262d" stroke="#6e7681"/>
+  </g>
+  <g text-anchor="middle" font-size="19" font-weight="600" fill="#f0f6fc">
+    <text x="125" y="138">CPU</text>
+    <text x="125" y="391">Memory</text>
+    <text x="410" y="138">Registers</text>
+    <text x="410" y="259">DMA</text>
+    <text x="645" y="198">RMAP initiator</text>
+    <text x="645" y="391">RMAP target</text>
+    <text x="855" y="282">Packet</text>
+    <text x="855" y="306">routing</text>
+    <text x="1075" y="294">SpaceWire link</text>
+  </g>
+  <g text-anchor="middle" font-size="15" fill="#b1bac4">
+    <text x="125" y="162">runs the C driver</text>
+    <text x="125" y="415">or any AXI slave</text>
+    <text x="410" y="162">control, status, irq</text>
+    <text x="410" y="283">axidmaZero Lite</text>
+    <text x="645" y="222">sends commands</text>
+    <text x="645" y="415">executes commands</text>
+    <text x="1075" y="318">e.g. SpW Reloaded</text>
+  </g>
+
+  <!-- Legend -->
+  <g stroke-width="3" stroke-linecap="round">
+    <path d="M210 495H240" stroke="#58a6ff"/>
+    <path d="M425 495H455" stroke="#f778ba"/>
+    <path d="M600 495H630" stroke="#2dd4bf"/>
+    <path d="M825 495H855" stroke="#9da7b3"/>
+  </g>
+  <g font-size="15" fill="#b1bac4">
+    <text x="250" y="500">AXI4-Lite, 32 bits</text>
+    <text x="465" y="500">AXI4, 32 bits</text>
+    <text x="640" y="500">AXI-Stream, 8 bits</text>
+    <text x="865" y="500">command</text>
+  </g>
+</svg>

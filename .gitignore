@@ -1,0 +1,21 @@
+# Local notes and bug list (never tracked)
+no_commit/
+
+# Simulation outputs
+sim_build/
+results.xml
+*.vcd
+*.fst
+*.vvp
+__pycache__/
+.pytest_cache/
+
+# FPGA build outputs (build.py vivado -> vivado/)
+vivado/
+.Xil/
+*.jou
+*.log
+*.str
+
+# Board firmware and generator scratch (build.py fw / xbar)
+build/
