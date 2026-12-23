@@ -87,7 +87,7 @@ def run_bench(name, toplevel, test_module, sources, parameters=None, extra_env=N
         # identifiers such as `do` (used by spacewire_reloaded) are keywords.
         build_args = ["-g2001"]
     elif sim == "verilator":
-        build_args = ["--coverage", "-Wno-fatal"]
+        build_args = ["--coverage", "-Wno-fatal", str(TESTS / "coverage.vlt")]
         # Verilog-2001 for the same reason. Not with axidmaZero, whose
         # parameter checks use elaboration-time $error (later than 2001).
         if not any(AXDZ in Path(s).parents for s in sources):

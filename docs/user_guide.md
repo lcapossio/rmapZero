@@ -78,7 +78,7 @@ The SpaceWire side of every block uses the SpaceWire Reloaded N-Char stream: one
 | `third_party/gen740_spw_rmap/` | gen740/spw_rmap (git submodule, pinned at v1.0.0): an independent RMAP packet library, used only to generate the interoperability corpus. |
 | `third_party/openrmap/`, `third_party/open_logic_ft/` | OpenRMAP (pinned at v1.0.0) and the Open Logic ft commit it pins (git submodules): an independent RMAP target and initiator in VHDL, used only by the `openrmap` bench. |
 | `build.py` | Lint, test, register header, interoperability corpus, Vivado and board (firmware, bitstream, programming, hardware test) entry point. |
-| `.github/workflows/ci.yml` | GitHub Actions: lint, regression and code coverage (Verilator built from source and cached). |
+| `.github/workflows/ci.yml` | GitHub Actions: lint, then the regression and code coverage in parallel parts. `.github/actions/verilator/` builds and caches Verilator. |
 
 ## Tools and commands
 

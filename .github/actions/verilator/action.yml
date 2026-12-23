@@ -1,0 +1,38 @@
+# Copyright (C) 2026 Leonardo Capossio - bard0 design
+# SPDX-License-Identifier: Apache-2.0
+# Author: Leonardo Capossio - bard0 design - hello@bard0.com
+
+name: Verilator
+description: Put a Verilator recent enough for coverage on PATH, from the cache or built
+
+inputs:
+  version:
+    description: Git tag of Verilator (coverage needs 5.046 or later; Ubuntu ships 5.020)
+    default: v5.048
+
+runs:
+  using: composite
+  steps:
+    - name: Cache Verilator
+      id: cache
+      uses: actions/cache@v6
+      with:
+        path: ~/verilator
+        key: verilator-${{ inputs.version }}-ubuntu-24.04
+    - name: Build Verilator
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y help2man flex bison libfl-dev zlib1g-dev autoconf
+        git clone --depth 1 --branch "${{ inputs.version }}" https://github.com/verilator/verilator.git /tmp/verilator
+        cd /tmp/verilator
+        autoconf
+        ./configure --prefix="$HOME/verilator"
+        make -j"$(( ($(nproc) + 1) / 2 ))"   # half the cores
+        make install
+    - name: Add Verilator to PATH
+      shell: bash
+      run: |
+        echo "$HOME/verilator/bin" >> "$GITHUB_PATH"
+        "$HOME/verilator/bin/verilator" --version
