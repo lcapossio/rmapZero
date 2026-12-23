@@ -8,7 +8,7 @@ What each project's code and documents say, read in December 2026; the list may 
 
 | | Initiator | Target | Read-modify-write | Target memory bus | Language | License | Tested on hardware | Flight heritage |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| **rmapZero** | yes | yes | yes | AXI4-Lite or AXI4 bursts, 32 bits | Verilog | Apache-2.0 | yes, both nodes in one FPGA | no |
+| ➤ **rmapZero** | **yes** | **yes** | **yes** | **AXI4-Lite or AXI4 bursts, 32 bits** | **Verilog** | **Apache-2.0** | **yes, both nodes in one FPGA** | **no** |
 | [OpenRMAP](https://github.com/open-space-hdl/openrmap) 1.0.0 | yes | yes | yes | AXI4 bursts, 8 to 1024 bits | VHDL | PSI HDL Library License (LGPL with an exception) | target only | no |
 | [Shimafuji RMAP Target](https://github.com/shimafujigit/SpaceWireRMAPTargetIP) 1.22 | no | yes | yes | own bus, 8 to 32 bits | VHDL | MIT | not stated | not stated |
 | [Caduceus](https://github.com/xVect0r/caduceus) | no | yes | no | byte-wide port | Verilog | MIT | no | no |
@@ -26,19 +26,19 @@ Measured in December 2026, with every core built and simulated the same way.
 
 | Target | LUTs | FFs | BRAM | Fmax | Write / read, 1-clock memory | Write / read, 10-clock memory |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| ➤ **rmapZero** | **739** | **745** | **0** | **~159 MHz** | **50 / 44 MB/s** | **24 / 22 MB/s** |
+| ➤ **rmapZero, 16-word bursts** | **1,049** | **839** | **0** | **~139 MHz** | **100 / 100 MB/s** | **100 / 100 MB/s** |
 | Caduceus | 481 | 348 | 0 | ~126 MHz | 33 / 25 MB/s | 8 / 8 MB/s |
 | viniciuskant/spacewire | 535 | 451 | 0 | ~151 MHz | not measured | not measured |
-| **rmapZero** | 739 | 745 | 0 | ~159 MHz | 50 / 44 MB/s | 24 / 22 MB/s |
 | Shimafuji RMAP Target | 891 | 991 | 1.5 | ~186 MHz | 17 / 14 MB/s | 17 / 14 MB/s |
-| **rmapZero**, 16-word bursts | 1,049 | 839 | 0 | ~139 MHz | 100 / 100 MB/s | 100 / 100 MB/s |
 | OpenRMAP | 3,006 | 4,585 | 1.5 | ~122 MHz | 100 / 100 MB/s | 100 / 100 MB/s |
 
 OpenRMAP's target was built together with its registers, with the initiator and the user-packet port switched off (`Initiator_g`, `Passthrough_g` = false): 4,227 LUTs and 5,705 FFs in total; the table gives the target's share, and Fmax is that of the whole build. viniciuskant/spacewire reaches only its router's registers, so it has no memory transfer to measure.
 
 | Initiator, target and registers | LUTs | FFs | BRAM | Fmax |
 | --- | ---: | ---: | ---: | ---: |
-| **rmapZero** (`rmap_node_axil`) | 2,278 | 2,187 | 0 | ~142 MHz |
-| **rmapZero**, 16-word bursts | 2,599 | 2,281 | 0 | ~138 MHz |
+| ➤ **rmapZero (`rmap_node_axil`)** | **2,278** | **2,187** | **0** | **~142 MHz** |
+| ➤ **rmapZero, 16-word bursts** | **2,599** | **2,281** | **0** | **~138 MHz** |
 | OpenRMAP | 5,634 | 6,612 | 1.5 | ~112 MHz |
 
 **Versions:** rmapZero 1.2.0 with target bursts (`7dbda2a`), OpenRMAP 1.0.0, Shimafuji RMAP Target 1.22 (`e6ba863`), Caduceus `4043f7b`, viniciuskant/spacewire `37822e0`.
