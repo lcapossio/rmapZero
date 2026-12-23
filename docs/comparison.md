@@ -2,7 +2,7 @@
 
 Author: Leonardo Capossio - [bard0 design](https://www.bard0.com) - hello@bard0.com - 2026
 
-What each project's code and documents say, read in December 2026; the list may not be complete. The FPGA cores were also built and simulated for [Size and speed](#size-and-speed); the software libraries were not run. "Not stated" means that the project's repository says nothing about it.
+What each project's code and documents say, read in December 2026; the list may not be complete. The FPGA cores were also built and simulated for [Size and speed](#size-and-speed), except viniciuskant/spacewire, which only reaches its router's registers; the software libraries were not run. "Not stated" means that the project's repository says nothing about it.
 
 ## FPGA cores
 
@@ -31,9 +31,8 @@ Measured in December 2026, with every core built and simulated the same way. The
 | ➤ **rmapZero** | **739** | **745** | **0** | **~159 MHz** | **50 / 44 MB/s** | **24 / 22 MB/s** |
 | Caduceus | 481 | 348 | 0 | ~126 MHz | 33 / 25 MB/s | 8 / 8 MB/s |
 | Shimafuji RMAP Target | 891 | 991 | 1.5 | ~186 MHz | 17 / 14 MB/s | 17 / 14 MB/s |
-| viniciuskant/spacewire | 535 | 451 | 0 | ~151 MHz | not measured | not measured |
 
-OpenRMAP's target was built together with its registers, with the initiator and the user-packet port switched off (`Initiator_g`, `Passthrough_g` = false): 4,227 LUTs and 5,705 FFs in total; the table gives the target's share, and Fmax is that of the whole build. viniciuskant/spacewire reaches only its router's registers, so it has no memory transfer to measure.
+OpenRMAP's target was built together with its registers, with the initiator and the user-packet port switched off (`Initiator_g`, `Passthrough_g` = false): 4,227 LUTs and 5,705 FFs in total; the table gives the target's share, and Fmax is that of the whole build.
 
 | Initiator, target and registers | LUTs | FFs | BRAM | Fmax |
 | --- | ---: | ---: | ---: | ---: |
@@ -41,7 +40,7 @@ OpenRMAP's target was built together with its registers, with the initiator and 
 | ➤ **rmapZero, 16-word bursts** | **2,599** | **2,281** | **0** | **~138 MHz** |
 | OpenRMAP | 5,634 | 6,612 | 1.5 | ~112 MHz |
 
-**Versions:** rmapZero 1.2.0 with target bursts (`7dbda2a`), OpenRMAP 1.0.0, Shimafuji RMAP Target 1.22 (`e6ba863`), Caduceus `4043f7b`, viniciuskant/spacewire `37822e0`.
+**Versions:** rmapZero 1.2.0 with target bursts (`7dbda2a`), OpenRMAP 1.0.0, Shimafuji RMAP Target 1.22 (`e6ba863`), Caduceus `4043f7b`.
 
 **Builds:** Vivado 2025.2, Artix-7 `xc7a100tcsg324-1` (-1 speed grade), each core alone (out of context), placed and routed, with its default parameters (32-bit memory bus where configurable; OpenRMAP bursts of up to 16 words) except `MEM_BURST` = 16 where stated. LUTs, FFs and BRAM (in 36 Kbit blocks) are from a build with a 100 MHz clock constraint. Fmax is 1 / (5 ns - worst setup slack) of a second build with a 200 MHz constraint, which no core met; [FPGA results](fpga_results.md) gives lower values because its builds aim for 100 MHz.
 

@@ -134,7 +134,6 @@ Size and speed of each core alone, all built here with Vivado 2025.2 for the Art
 | ➤ **rmapZero** | **739** | **745** | **0** | **~159 MHz** | **50 / 44 MB/s** | **24 / 22 MB/s** |
 | Caduceus | 481 | 348 | 0 | ~126 MHz | 33 / 25 MB/s | 8 / 8 MB/s |
 | Shimafuji RMAP Target | 891 | 991 | 1.5 | ~186 MHz | 17 / 14 MB/s | 17 / 14 MB/s |
-| viniciuskant/spacewire | 535 | 451 | 0 | ~151 MHz | not measured | not measured |
 
 | Initiator, target and registers | LUTs | FFs | BRAM | Fmax |
 | --- | ---: | ---: | ---: | ---: |
