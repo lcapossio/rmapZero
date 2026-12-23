@@ -22,15 +22,15 @@ What each project's code and documents say, read in December 2026; the list may 
 
 ## Size and speed
 
-Measured in December 2026, with every core built and simulated the same way.
+Measured in December 2026, with every core built and simulated the same way. The tables are sorted by LUTs, smallest first.
 
 | Target | LUTs | FFs | BRAM | Fmax | Write / read, 1-clock memory | Write / read, 10-clock memory |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| ➤ **rmapZero** | **739** | **745** | **0** | **~159 MHz** | **50 / 44 MB/s** | **24 / 22 MB/s** |
-| ➤ **rmapZero, 16-word bursts** | **1,049** | **839** | **0** | **~139 MHz** | **100 / 100 MB/s** | **100 / 100 MB/s** |
 | Caduceus | 481 | 348 | 0 | ~126 MHz | 33 / 25 MB/s | 8 / 8 MB/s |
 | viniciuskant/spacewire | 535 | 451 | 0 | ~151 MHz | not measured | not measured |
+| ➤ **rmapZero** | **739** | **745** | **0** | **~159 MHz** | **50 / 44 MB/s** | **24 / 22 MB/s** |
 | Shimafuji RMAP Target | 891 | 991 | 1.5 | ~186 MHz | 17 / 14 MB/s | 17 / 14 MB/s |
+| ➤ **rmapZero, 16-word bursts** | **1,049** | **839** | **0** | **~139 MHz** | **100 / 100 MB/s** | **100 / 100 MB/s** |
 | OpenRMAP | 3,006 | 4,585 | 1.5 | ~122 MHz | 100 / 100 MB/s | 100 / 100 MB/s |
 
 OpenRMAP's target was built together with its registers, with the initiator and the user-packet port switched off (`Initiator_g`, `Passthrough_g` = false): 4,227 LUTs and 5,705 FFs in total; the table gives the target's share, and Fmax is that of the whole build. viniciuskant/spacewire reaches only its router's registers, so it has no memory transfer to measure.

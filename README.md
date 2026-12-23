@@ -125,15 +125,15 @@ From each project's code and documents, December 2026:
 
 rmapZero also has a DMA for the initiator and a C driver. OpenRMAP has error-corrected (ECC) buffers, which rmapZero does not. [The comparison](docs/comparison.md) adds the software libraries.
 
-Size and speed of each core alone, all built here with Vivado 2025.2 for the Artix-7 `xc7a100tcsg324-1`. Data rates are simulated at 100 MHz:
+Size and speed of each core alone, all built here with Vivado 2025.2 for the Artix-7 `xc7a100tcsg324-1`. Data rates are simulated at 100 MHz. Sorted by LUTs, smallest first:
 
 | Target | LUTs | FFs | BRAM | Fmax | Write / read, 1-clock memory | Write / read, 10-clock memory |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| ➤ **rmapZero** | **739** | **745** | **0** | **~159 MHz** | **50 / 44 MB/s** | **24 / 22 MB/s** |
-| ➤ **rmapZero, 16-word bursts** | **1,049** | **839** | **0** | **~139 MHz** | **100 / 100 MB/s** | **100 / 100 MB/s** |
 | Caduceus | 481 | 348 | 0 | ~126 MHz | 33 / 25 MB/s | 8 / 8 MB/s |
 | viniciuskant/spacewire | 535 | 451 | 0 | ~151 MHz | not measured | not measured |
+| ➤ **rmapZero** | **739** | **745** | **0** | **~159 MHz** | **50 / 44 MB/s** | **24 / 22 MB/s** |
 | Shimafuji RMAP Target | 891 | 991 | 1.5 | ~186 MHz | 17 / 14 MB/s | 17 / 14 MB/s |
+| ➤ **rmapZero, 16-word bursts** | **1,049** | **839** | **0** | **~139 MHz** | **100 / 100 MB/s** | **100 / 100 MB/s** |
 | OpenRMAP | 3,006 | 4,585 | 1.5 | ~122 MHz | 100 / 100 MB/s | 100 / 100 MB/s |
 
 | Initiator, target and registers | LUTs | FFs | BRAM | Fmax |
