@@ -392,6 +392,15 @@ def target_memory(dut, clk, mem, delay_prob, seed):
     return AxilMemory(dut, "m_axi", clk, mem, delay_prob, seed)
 
 
+def check_bursts_used(dut, axil):
+    """With MEM_BURST > 1, writes and reads both reached the longest burst."""
+    burst = int(dut.MEM_BURST.value)
+    if burst > 1:
+        for kind in "wr":
+            longest = max((n for k, _, n in axil.bursts if k == kind), default=0)
+            assert longest == burst, f"longest {kind} burst {longest}, expected {burst}"
+
+
 class AxiBurstMemory:
     """AXI4 slave for a DMA master (32-bit data, INCR bursts, no IDs), over a
     bytearray-like object at base. Random stalls; SLVERR for the words in

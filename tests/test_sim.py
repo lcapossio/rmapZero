@@ -168,10 +168,12 @@ def test_interop_corpus_current():
     assert len(corpus["initiator"]) == gen_corpus.INITIATOR_CASES
 
 
-def test_interop():
+@pytest.mark.parametrize("burst", [1, 16], ids=["axil", "burst16"])
+def test_interop(burst):
     cfg = json.loads((TESTS / "interop" / "gen740_corpus.json").read_text())["config"]
-    run_bench("interop", "rmap_node", "cocotb_rmap_interop", RMAP_SOURCES,
-              {"ADDR_WIDTH": cfg["addr_width"], "VERIFY_BYTES": cfg["verify_bytes"]})
+    run_bench("interop" + ("_burst" if burst > 1 else ""), "rmap_node", "cocotb_rmap_interop", RMAP_SOURCES,
+              {"ADDR_WIDTH": cfg["addr_width"], "VERIFY_BYTES": cfg["verify_bytes"],
+               "MEM_BURST": burst})
 
 
 @pytest.fixture(scope="session")
@@ -195,9 +197,11 @@ def test_openrmap_pins():
     assert nested and ours and nested[2] == ours[1], (nested, ours)
 
 
-def test_openrmap(openrmap_netlist):
-    run_bench("openrmap", "rmap_openrmap_tb", "cocotb_rmap_openrmap",
-              [ROOT / "tb" / "rmap_openrmap_tb.v", *RMAP_SOURCES, openrmap_netlist])
+@pytest.mark.parametrize("burst", [1, 16], ids=["axil", "burst16"])
+def test_openrmap(openrmap_netlist, burst):
+    run_bench("openrmap" + ("_burst" if burst > 1 else ""), "rmap_openrmap_tb", "cocotb_rmap_openrmap",
+              [ROOT / "tb" / "rmap_openrmap_tb.v", *RMAP_SOURCES, openrmap_netlist],
+              {"MEM_BURST": burst})
 
 
 @pytest.mark.parametrize("params", [
