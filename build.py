@@ -634,7 +634,9 @@ def cmd_coverage(args: argparse.Namespace) -> None:
     --shard K/N runs part K and leaves shard_K_of_N.dat, --merge DIR reports
     on the N parts."""
     require_submodule()
-    tools = ["verilator", "verilator_coverage"] + ([] if os.environ.get("GHDL") else ["ghdl"])
+    tools = ["verilator", "verilator_coverage"]
+    if not args.merge and not os.environ.get("GHDL"):
+        tools.append("ghdl")        # for the openrmap bench; merging runs none
     if resolve_runner(args.runner, tools) == "wsl":
         opts = "".join(f" {o} {shlex.quote(v)}" for o, v in
                        (("-k", args.k), ("--shard", args.shard), ("--merge", args.merge)) if v)
