@@ -221,6 +221,7 @@ class TargetConfig:
     key: int = 0x00
     addr_width: int = 32
     verify_bytes: int = 8
+    mem_burst: int = 1            # words; 1: AXI4-Lite
 
 
 @dataclass
@@ -377,12 +378,19 @@ class TargetModel:
                 status = auth_status()
 
         # Streamed writes happen regardless of the later status, word by
-        # word; a memory error stops further writes.
+        # word; a memory error stops further writes, with bursts (incrementing
+        # accesses, aligned to mem_burst words) after the rest of its burst.
         mem_fail = False
+        burst_bytes = 4 * (self.cfg.mem_burst if inc else 1)
+        fail_burst = None
         for word in written:
+            burst = word[0][0] // burst_bytes
+            if mem_fail and (not inc or burst != fail_burst):
+                break
             if self.mem.word_err(word[0][0], write=True):
                 mem_fail = True
-                break
+                fail_burst = burst
+                continue
             for a, v in word:
                 self.mem.write(a, v)
         if status == ST_OK and mem_fail:

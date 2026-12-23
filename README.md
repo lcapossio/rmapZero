@@ -7,7 +7,7 @@ rmapZero reads and writes memory in another device over a SpaceWire link. It imp
 It has two halves, usable separately or together as one node:
 
 - The **initiator** sends read, write and read-modify-write commands and returns the replies.
-- The **target** executes the commands it receives on an AXI4-Lite bus.
+- The **target** executes the commands it receives on an AXI4-Lite bus, or with AXI4 bursts for speed (`MEM_BURST`).
 
 ![Block diagram: a CPU programs the registers and the DMA over AXI4-Lite. The DMA moves data between memory and the RMAP initiator. The RMAP target accesses memory by itself. Packet routing connects both to one SpaceWire link.](docs/architecture.svg)
 
@@ -87,9 +87,10 @@ Each core alone (out of context), Vivado 2025.2, Artix-7 `xc7a100tcsg324-1`, 100
 
 | Top level | LUTs | FFs | BRAM | Fmax |
 | --- | ---: | ---: | ---: | ---: |
-| `rmap_node` | 1,352 | 1,331 | 0 | ~127 MHz |
-| `rmap_node_axil` | 2,272 | 2,187 | 0 | ~114 MHz |
-| `rmap_node_axil_dma` | 3,026 | 3,095 | 1 | ~114 MHz |
+| `rmap_node` | 1,348 | 1,331 | 0 | ~126 MHz |
+| `rmap_node_axil` | 2,278 | 2,187 | 0 | ~116 MHz |
+| `rmap_node_axil`, 16-word target bursts | 2,599 | 2,281 | 0 | ~113 MHz |
+| `rmap_node_axil_dma` | 3,031 | 3,095 | 1 | ~114 MHz |
 
 Measured on the Arty A7-100T with 2 KB transfers, a 100 Mbit/s link (at most 10 MB/s of data) and a 100 MHz clock:
 
@@ -116,7 +117,7 @@ From each project's code and documents, December 2026:
 
 | | Initiator | Target | Read-modify-write | Target memory bus | Language | License | Tested on hardware | Flight heritage |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| **rmapZero** | yes | yes | yes | AXI4-Lite, 32 bits | Verilog | Apache-2.0 | yes, both nodes in one FPGA | no |
+| **rmapZero** | yes | yes | yes | AXI4-Lite or AXI4 bursts, 32 bits | Verilog | Apache-2.0 | yes, both nodes in one FPGA | no |
 | [OpenRMAP](https://github.com/open-space-hdl/openrmap) 1.0.0 | yes | yes | yes | AXI4 bursts, 8 to 1024 bits | VHDL | PSI HDL Library License (LGPL with an exception) | target only | no |
 | [Shimafuji RMAP Target](https://github.com/shimafujigit/SpaceWireRMAPTargetIP) 1.22 | no | yes | yes | own bus, 8 to 32 bits | VHDL | MIT | not stated | not stated |
 | [Caduceus](https://github.com/xVect0r/caduceus) | no | yes | no | byte-wide port | Verilog | MIT | no | no |

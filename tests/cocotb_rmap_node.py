@@ -20,8 +20,7 @@ from cocotb.triggers import ClockCycles, RisingEdge
 
 import rmap_model as rm
 from rmap_model import EOP, Command, Memory, TargetConfig, TargetModel
-from sim_models import (AxilMemory, InitiatorDriver, NCharSink, NCharSource,
-                        heartbeat)
+from sim_models import (InitiatorDriver, NCharSink, NCharSource, heartbeat, target_memory)
 
 TLA = 0xFE
 KEY = 0x33
@@ -37,7 +36,7 @@ class Env:
         self.rx = NCharSource(dut, "s_axis", self.clk, stall, seed + 1)
         self.oth_out = NCharSink(dut, "m_oth", self.clk, 1.0 - stall, seed + 2)
         self.oth_in = NCharSource(dut, "s_oth", self.clk, stall, seed + 3)
-        self.axil = AxilMemory(dut, "m_axi", self.clk, self.mem, stall, seed + 4)
+        self.axil = target_memory(dut, self.clk, self.mem, stall, seed + 4)
         self.ini = InitiatorDriver(dut, self.clk, "", stall, 1.0 - stall, seed + 5)
         self.ext_replies: Queue = Queue()
         self.unexpected = 0

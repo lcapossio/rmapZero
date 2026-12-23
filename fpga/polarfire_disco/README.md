@@ -61,38 +61,39 @@ running; LED1–LED3 when the test passes; LED4 on a failure.
 ## Results
 
 MPFS095T-1FCSG325E, Libero SoC 2025.2 (Synplify Pro W-2025.03M-SP1-1),
-default settings, 100 MHz system clock, 2026-12-22:
+default settings, 100 MHz system clock, 2026-12-23. Node B's target
+uses 16-word AXI4 bursts (`MEM_BURST`), as on the Arty:
 
 | Resource | Used | Available |
 |---|---:|---:|
-| 4LUT | 18,502 | 93,516 |
-| DFF | 10,594 | 93,516 |
+| 4LUT | 19,238 | 93,516 |
+| DFF | 10,880 | 93,516 |
 | LSRAM (20 Kbit) | 51 | 308 |
-| uSRAM (64 × 12) | 29 | 876 |
+| uSRAM (64 × 12) | 32 | 876 |
 | PLL | 1 | 8 |
 | Global clocks | 1 | 48 |
 
 | Instance | 4LUT | DFF | uSRAM | LSRAM |
 |---|---:|---:|---:|---:|
-| Node A: `rmap_node_axil_dma` | 6,034 | 3,162 | 7 | 2 |
-| — `rmap_node_axil`, external streams | 3,925 | 1,994 | 4 | 0 |
-| — axidmaZero Lite | 2,079 | 1,153 | 3 | 2 |
-| Node B: `rmap_node_axil`, PIO FIFOs | 4,550 | 2,217 | 10 | 0 |
-| — `rmap_node` | 2,467 | 1,291 | 4 | 0 |
-| — `rmap_axil_regs` | 1,736 | 756 | 0 | 0 |
-| — `rmap_pio` | 344 | 170 | 6 | 0 |
-| SpaceWire Reloaded `spw_axi_top` (node B) | 568 | 381 | 2 | 0 |
+| Node A: `rmap_node_axil_dma` | 6,088 | 3,162 | 7 | 2 |
+| — `rmap_node_axil`, external streams | 3,975 | 1,994 | 4 | 0 |
+| — axidmaZero Lite | 2,083 | 1,153 | 3 | 2 |
+| Node B: `rmap_node_axil`, PIO FIFOs | 5,024 | 2,339 | 13 | 0 |
+| — `rmap_node` | 2,943 | 1,413 | 7 | 0 |
+| — `rmap_axil_regs` | 1,734 | 756 | 0 | 0 |
+| — `rmap_pio` | 343 | 170 | 6 | 0 |
+| SpaceWire Reloaded `spw_axi_top` (node B) | 567 | 381 | 2 | 0 |
 
 The 4LUT and DFF counts include the RAM interface logic (12 of each per uSRAM,
-36 per LSRAM). The VexRiscv with its 64 KB RAM accounts for 3,774 4LUTs and 33
-LSRAMs, and the two crossbars for 1,947 4LUTs. PolarFire logic is built from
+36 per LSRAM). The VexRiscv with its 64 KB RAM accounts for 3,776 4LUTs and 33
+LSRAMs, and the two crossbars for 2,029 4LUTs. PolarFire logic is built from
 4-input LUTs, so the LUT counts are not comparable with the Artix-7 6-input LUT
 figures.
 
 Timing (SmartTime, multi-corner, post-layout): met at 100 MHz, with worst setup
-slack +4.040 ns and worst hold slack +0.054 ns. The worst setup path is board
-logic, from the CPU's address register to the main crossbar's decode-error
-responder, with a minimum period of 5.825 ns.
+slack +4.508 ns and worst hold slack +0.059 ns. The worst setup path is in node B,
+from the register block's write strobes to the PIO's transmit byte counter, with a
+minimum period of 5.357 ns.
 
 Not yet run on the board. Two things block a board run:
 

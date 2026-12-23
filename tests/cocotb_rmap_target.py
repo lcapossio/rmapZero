@@ -17,7 +17,7 @@ from cocotb.triggers import ClockCycles, FallingEdge, RisingEdge
 import ecss_vectors as ev
 import rmap_model as rm
 from rmap_model import EEP, EOP, Command, Memory, TargetConfig, TargetModel
-from sim_models import AxilMemory, NCharSink, NCharSource, heartbeat
+from sim_models import NCharSink, NCharSource, aligned_bursts, heartbeat, target_memory
 
 TLA = 0xFE
 KEY = 0x20
@@ -32,15 +32,15 @@ class Env:
         self.clk = dut.clk
         self.cfg = TargetConfig(tla=TLA, key=key,
                                 addr_width=int(dut.ADDR_WIDTH.value),
-                                verify_bytes=int(dut.VERIFY_BYTES.value))
+                                verify_bytes=int(dut.VERIFY_BYTES.value),
+                                mem_burst=int(dut.MEM_BURST.value))
         self.mem_dut = Memory()
         self.mem_ref = Memory()
         self.auth = auth or (lambda instr, ext, addr, length: True)
         self.model = TargetModel(self.cfg, self.mem_ref, self.auth)
         self.src = NCharSource(dut, "s_axis", self.clk, idle_prob, seed)
         self.sink = NCharSink(dut, "m_axis", self.clk, ready_prob, seed + 1)
-        self.axil = AxilMemory(dut, "m_axi", self.clk, self.mem_dut, mem_delay,
-                               seed + 2)
+        self.axil = target_memory(dut, self.clk, self.mem_dut, mem_delay, seed + 2)
         self.events: Queue = Queue()
         self.auth_log = []              # header fields seen on each auth_req
         self.markers = 0                # end-of-packet markers accepted
@@ -556,7 +556,7 @@ def random_command(rng, tid):
     elif code & 0b1100 == 0b1100:
         length = rng.choice([0, 1, 4, 7, 8, 8, 9])
     else:
-        length = rng.choice([0, 1, 2, 3, 4, 5, 8, 13, 31, 64])
+        length = rng.choice([0, 1, 2, 3, 4, 5, 8, 13, 31, 64, 150, 333])
     data = bytes(rng.randrange(256) for _ in range(length))
     ra_len = rng.choice([0, 0, 0, 4, 8, 12])
     ra = bytes(rng.choice([0, 0, rng.randrange(256)]) for _ in range(ra_len))
@@ -591,3 +591,125 @@ async def random_with_backpressure(dut):
     for n in range(400):
         body, end = random_command(rng, n)
         await env.transact(body, end, what=f"random #{n}")
+
+
+@cocotb.test()
+async def long_accesses(dut):
+    """Incrementing reads and writes of many words, from every byte lane and
+    across a 4 KiB boundary, with the stream or the memory being the slow
+    side. With MEM_BURST > 1 the bursts are the aligned ones, and nothing is
+    read past the commanded length."""
+    burst = int(dut.MEM_BURST.value)
+    rng = random.Random(41)
+    env = Env(dut, seed=9)
+    await env.start()
+    tid = 0x600
+    for idle, ready, delay, latency in [(0.0, 1.0, 0.0, 0), (0.0, 1.0, 0.0, 200),
+                                        (0.8, 0.3, 0.0, 0), (0.2, 0.8, 0.6, 5)]:
+        env.src.idle_prob, env.sink.ready_prob = idle, ready
+        env.axil.delay_prob, env.axil.latency = delay, latency
+        for k in range(8):
+            addr = 0x2000 - rng.randrange(1, 90) + k % 4
+            n = rng.choice([4 * burst, 4 * burst + 1, 97, 200, 311])
+            data = bytes(rng.randrange(256) for _ in range(n))
+            env.preload(addr & ~3, bytes(n + 8))
+            for code, body in ((WR | R | I, data), (WR | I, data[::-1]), (rm.CMD_READ_INC, b"")):
+                tid += 1
+                env.axil.bursts = []
+                await env.transact(cmd(code, addr=addr, length=n, data=body, tid=tid).build(),
+                                   what=f"{n} bytes at {addr:#x}, code {code:#x}, latency {latency}")
+                if burst > 1:
+                    d = "w" if code & 8 else "r"
+                    assert env.axil.bursts == [(d, *b) for b in aligned_bursts(addr, n, burst)]
+
+
+@cocotb.test()
+async def single_word_accesses(dut):
+    """Single-address, verified and read-modify-write commands never use a
+    burst nor read ahead: one access per word."""
+    env = Env(dut, seed=10)
+    await env.start()
+    env.preload(0x7000, bytes(range(64)))
+    for i, (c, words) in enumerate([
+        (cmd(WR | R, addr=0x7000, length=40, data=bytes(range(40))), 10),
+        (cmd(rm.CMD_READ_SINGLE, addr=0x7000, length=40), 10),
+        (cmd(WR | V | R | I, addr=0x7001, length=8, data=bytes(8)), 3),
+        (cmd(rm.CMD_RMW_INC, addr=0x7008, length=8, data=b"\x11\x22\x33\x44\xFF\x0F\xF0\xFF"), 2),
+    ]):
+        c.tid = 0x680 + i
+        before = env.axil.reads + env.axil.writes
+        env.axil.bursts = []
+        await env.transact(c.build(), what=f"single-word access {i}")
+        assert env.axil.reads + env.axil.writes - before == words, i
+        assert all(n == 1 for _, _, n in env.axil.bursts), env.axil.bursts
+
+
+@cocotb.test()
+async def long_access_errors(dut):
+    """A memory error at every word of a long access: a write stops there
+    (with bursts, after that burst), a read ends with EEP at that word. A
+    packet error at the same time takes precedence, and the next command
+    sees nothing of the failed one."""
+    env = Env(dut, seed=11)
+    await env.start()
+    n, base = 163, 0x5000 - 22
+    rng = random.Random(6)
+    env.preload(0x4F00, bytes(rng.randrange(256) for _ in range(512)))
+    tid = 0x700
+    for k, word in enumerate(range(base & ~3, base + n, 4)):
+        env.axil.latency = (0, 3, 30)[k % 3]
+        env.sink.ready_prob = (1.0, 0.2)[k % 2]
+        data = bytes(rng.randrange(256) for _ in range(n))
+        w = cmd(WR | R | I, addr=base, length=n, data=data, tid=tid).build()
+        env.set_error_words({word})
+        exp = await env.transact(w, what=f"write, error at {word:#x}")
+        assert exp.status == rm.ST_GENERAL
+        cut, end, st = [(w[:-1], EOP, rm.ST_EARLY_EOP), (w[:-1 - k], EEP, rm.ST_EEP),
+                        (w[:-1] + bytes([w[-1] ^ 1]), EOP, rm.ST_BAD_DCRC),
+                        (w + b"\x00", EOP, rm.ST_TOO_MUCH)][k % 4]
+        exp = await env.transact(cut, end, what=f"bad packet, error at {word:#x}")
+        assert exp.status == st
+        exp = await env.transact(cmd(rm.CMD_READ_INC, addr=base, length=n, tid=tid + 1).build(),
+                                 what=f"read, error at {word:#x}")
+        assert exp.reply_eep or word == base & ~3
+        env.set_error_words(set())
+        await env.transact(cmd(rm.CMD_READ_INC, addr=base + 1, length=9, tid=tid + 2).build(),
+                           what="read after an error")
+        await env.transact(cmd(WR | R | I, addr=base + 2, length=9, data=bytes(9),
+                               tid=tid + 3).build(), what="write after an error")
+        tid += 4
+
+
+@cocotb.test()
+async def truncated_long_writes(dut):
+    """A write cut short at any byte leaves its whole words in memory, and
+    not the partial one."""
+    env = Env(dut, seed=12)
+    await env.start()
+    n = 75
+    data = bytes((i * 7 + 1) & 0xFF for i in range(n))
+    w = cmd(WR | R | I, addr=0x6FE1, length=n, data=data, tid=0x800).build()
+    for cut in range(1, n + 1):
+        env.preload(0x6FE0, bytes(80))
+        await env.transact(w[:16 + cut], EEP if cut % 2 else EOP, what=f"cut after {cut} bytes")
+
+
+@cocotb.test(skip=PARAMS.get("MEM_BURST", 1) < 16)
+async def burst_throughput(dut):
+    """With bursts of 16 words or more the target keeps up with one character
+    per clock on a memory that takes 20 clocks to answer. A last write burst
+    starts once its words have all arrived, so it adds its own length."""
+    env = Env(dut, seed=13)
+    await env.start()
+    env.axil.latency = 20
+    n = 2048
+    data = bytes((i * 11) & 0xFF for i in range(n))
+    for code, body in ((WR | R | I, data), (rm.CMD_READ_INC, b"")):
+        task = cocotb.start_soon(env.transact(
+            cmd(code, addr=0x9003, length=n, data=body, tid=0x900).build(), what="throughput"))
+        clocks = 0
+        while not task.done():
+            await RisingEdge(env.clk)
+            clocks += 1
+        dut._log.info("code %#x: %d bytes in %d clocks", code, n, clocks)
+        assert clocks < n + 134 + env.axil.burst, (code, clocks)

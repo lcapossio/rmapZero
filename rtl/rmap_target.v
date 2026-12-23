@@ -8,7 +8,7 @@
  * Consumes RMAP command packets from an 8-bit SpaceWire N-Char AXI-Stream
  * (one beat per character; the tlast beat is the end-of-packet marker with
  * tdata/tuser = 0 for EOP, 1 for EEP), executes them on a 32-bit AXI4-Lite
- * master and emits RMAP replies on an N-Char AXI-Stream.
+ * or AXI4 master (MEM_BURST) and emits RMAP replies on an N-Char AXI-Stream.
  *
  * Supported commands: read (single/incrementing), write (single/
  * incrementing, with or without verify, with or without reply) and
@@ -26,6 +26,12 @@
  *
  * The target processes one command at a time: input is back-pressured while
  * a command executes or its reply is sent.
+ *
+ * MEM_BURST = 1: one AXI4-Lite access per word; the stream waits for it.
+ * MEM_BURST > 1: incrementing reads and non-verified incrementing writes use
+ * AXI4 INCR bursts of up to MEM_BURST words, buffered so that the stream
+ * goes on during the memory access. All other accesses stay one word at a
+ * time. After a write error the rest of that burst may still be written.
  */
 
 `timescale 1ns / 1ps
@@ -33,7 +39,10 @@
 module rmap_target #(
     parameter integer ADDR_WIDTH   = 32,
     // Verified-write buffer size in bytes; also holds RMW data + mask.
-    parameter integer VERIFY_BYTES = 8
+    parameter integer VERIFY_BYTES = 8,
+    // Longest burst on m_axi, in words: 1 = AXI4-Lite (the burst outputs are
+    // constant and may be left open), or a power of two from 2 to 256 = AXI4.
+    parameter integer MEM_BURST    = 1
 ) (
     input  wire                  clk,
     input  wire                  rst,
@@ -77,7 +86,7 @@ module rmap_target #(
 
     // Per-command status: stat_done pulses when a command packet has been
     // fully handled (reply EOP/EEP accepted on m_axis, or no reply
-    // required), with the RMAP status code
+    // required, and no memory access left in flight), with the RMAP status code
     // in stat_status. stat_drop pulses for packets discarded without reply,
     // with the reason in stat_drop_cause: 1 header CRC error, 2 incomplete
     // header (or empty packet) ended by EOP, 3 incomplete header (or empty
@@ -88,19 +97,26 @@ module rmap_target #(
     output reg                   stat_drop,
     output reg  [3:0]            stat_drop_cause,
 
-    // AXI4-Lite master (32-bit data).
+    // AXI4-Lite or AXI4 master (32-bit data, no IDs, RLAST not needed).
     output wire [ADDR_WIDTH-1:0] m_axi_awaddr,
+    output wire [7:0]            m_axi_awlen,
+    output wire [2:0]            m_axi_awsize,
+    output wire [1:0]            m_axi_awburst,
     output wire [2:0]            m_axi_awprot,
     output wire                  m_axi_awvalid,
     input  wire                  m_axi_awready,
     output wire [31:0]           m_axi_wdata,
     output wire [3:0]            m_axi_wstrb,
+    output wire                  m_axi_wlast,
     output wire                  m_axi_wvalid,
     input  wire                  m_axi_wready,
     input  wire [1:0]            m_axi_bresp,
     input  wire                  m_axi_bvalid,
     output wire                  m_axi_bready,
     output wire [ADDR_WIDTH-1:0] m_axi_araddr,
+    output wire [7:0]            m_axi_arlen,
+    output wire [2:0]            m_axi_arsize,
+    output wire [1:0]            m_axi_arburst,
     output wire [2:0]            m_axi_arprot,
     output wire                  m_axi_arvalid,
     input  wire                  m_axi_arready,
@@ -177,6 +193,10 @@ module rmap_target #(
             $display("rmap_target: VERIFY_BYTES must be in [8,64], got %0d", VERIFY_BYTES);
             $finish;
         end
+        if (MEM_BURST < 1 || MEM_BURST > 256 || (MEM_BURST & (MEM_BURST - 1)) != 0) begin
+            $display("rmap_target: MEM_BURST must be a power of two in [1,256], got %0d", MEM_BURST);
+            $finish;
+        end
     end
     // verilator coverage_on
 
@@ -225,6 +245,16 @@ module rmap_target #(
     reg [31:0] rc_word;       // read cache: last word read
     reg        rc_valid;
 
+    // Word stream to and from the burst master (MEM_BURST > 1).
+    reg         st_push;      // mem_wdata / mem_wstrb go to the stream
+    reg         rd_on;        // a burst read is in progress
+    wire        st_room;
+    wire        st_busy;
+    wire        st_werr;
+    wire        st_empty;
+    wire [31:0] st_rdata;
+    wire        st_rerr;
+
     wire        mem_ack;
     wire [31:0] mem_rdata;
     wire        mem_err;
@@ -244,6 +274,10 @@ module rmap_target #(
     wire       c_valid    = c_write | c_read | c_rmw;
     wire       c_type_ok  = (h_instr[7:6] == 2'b01);
     wire       c_stream   = c_write & ~c_verify;   // write data as it arrives
+    // Accesses that use bursts.
+    wire       c_burst    = (MEM_BURST > 1) & c_inc;
+    wire       c_bwr      = c_burst & c_stream;
+    wire       c_brd      = c_burst & c_read;
     wire [4:0] ra_bytes   = {1'b0, h_instr[1:0], 2'b00};
     wire       wr_reply   = h_instr[5];            // reply format: write reply
 
@@ -328,12 +362,19 @@ module rmap_target #(
     // ------------------------------------------------------------------
     // Byte-lane helpers
     // ------------------------------------------------------------------
+    wire       out_free = !m_axis_tvalid || m_axis_tready;
     wire [1:0] lane = cur_addr[1:0];
     wire [ADDR_WIDTH-1:0] next_addr =
         c_inc ? cur_addr + 1'b1
               : {cur_addr[ADDR_WIDTH-1:2], cur_addr[1:0] + 2'd1};
     wire       last_byte = (dcnt == nbytes - 24'd1);
     wire [7:0] rc_byte   = rc_word[8*lane +: 8];
+
+    // Burst read: the next word moves to rc_word when that is free or its
+    // last byte leaves.
+    wire       rc_used = (state == S_TX_DATA) && out_free && (lane == 2'd3);
+    wire       rd_take = c_brd && ((state == S_RD_PRE) || (state == S_TX_DATA)) &&
+                         !st_empty && !mem_fail && (!rc_valid || rc_used);
 
     // Exec stage: buffered byte, RMW mask and merged RMW byte.
     wire [7:0] buf_data  = vbuf[dcnt[VB_BITS-1:0]];
@@ -346,12 +387,11 @@ module rmap_target #(
     assign s_axis_tready = (state == S_HDR) || (state == S_DISCARD) ||
                            (state == S_SKIP) || (state == S_RD_EOP) ||
                            (state == S_DCRC) || (state == S_EOP) ||
-                           ((state == S_DATA) && !mem_req);
+                           ((state == S_DATA) && !mem_req && (!c_bwr || st_room));
 
     wire rx_fire  = s_axis_tvalid && s_axis_tready;
     wire rx_mark  = s_axis_tlast;           // end-of-packet marker beat
     wire rx_eep   = s_axis_tuser[0];
-    wire out_free = !m_axis_tvalid || m_axis_tready;
 
     assign idle = (state == S_HDR) && (hidx == 5'd0) && !m_axis_tvalid && !auth_req;
 
@@ -411,6 +451,7 @@ module rmap_target #(
         stat_done   <= 1'b0;
         stat_drop   <= 1'b0;
         range_err_r <= range_err;
+        st_push     <= 1'b0;
 
         if (m_axis_tvalid && m_axis_tready)
             m_axis_tvalid <= 1'b0;
@@ -426,8 +467,12 @@ module rmap_target #(
             end
         end
 
+        if (st_werr)
+            mem_fail <= 1'b1;
+
         if (rst) begin
             state         <= S_HDR;
+            rd_on         <= 1'b0;
             hidx          <= 5'd0;
             rx_crc        <= 8'h00;
             tx_crc        <= 8'h00;
@@ -630,7 +675,8 @@ module rmap_target #(
                                 // flush on the last lane or the last byte.
                                 cur_addr <= next_addr;
                                 if (lane == 2'd3 || dcnt == h_len - 24'd1) begin
-                                    mem_req   <= 1'b1;
+                                    mem_req   <= !c_bwr;
+                                    st_push   <= c_bwr;
                                     mem_we    <= 1'b1;
                                     mem_addr  <= cur_addr[ADDR_WIDTH-1:2];
                                     mem_wdata <= acc_data;
@@ -679,7 +725,7 @@ module rmap_target #(
                 // A streamed write may still be in flight, even when the
                 // packet failed later; let it complete before moving on.
                 S_POST: begin
-                    if (!mem_req) begin
+                    if (!mem_req && !st_busy) begin
                         dcnt     <= 24'd0;
                         cur_addr <= base_addr;
                         acc_strb <= 4'h0;
@@ -692,8 +738,10 @@ module rmap_target #(
                             state <= S_REPLY;
                         end else if (status == ST_OK && (c_write || c_rmw) && nbytes != 24'd0)
                             state <= S_EXEC;
-                        else if (status == ST_OK && c_read && nbytes != 24'd0)
+                        else if (status == ST_OK && c_read && nbytes != 24'd0) begin
+                            rd_on <= c_brd;
                             state <= S_RD_PRE;
+                        end
                         else
                             state <= S_REPLY;
                     end
@@ -754,7 +802,7 @@ module rmap_target #(
                             state  <= S_REPLY;
                         end else if (rc_valid) begin
                             state <= S_REPLY;
-                        end else begin
+                        end else if (!c_brd) begin
                             mem_req  <= 1'b1;
                             mem_we   <= 1'b0;
                             mem_addr <= cur_addr[ADDR_WIDTH-1:2];
@@ -839,7 +887,7 @@ module rmap_target #(
                             // Read error after the header went out with
                             // status 0: terminate the reply with EEP.
                             state <= S_TX_EEP;
-                        end else begin
+                        end else if (!c_brd) begin
                             mem_req  <= 1'b1;
                             mem_we   <= 1'b0;
                             mem_addr <= cur_addr[ADDR_WIDTH-1:2];
@@ -881,9 +929,10 @@ module rmap_target #(
                     end
                 end
 
-                // Per-packet cleanup, after any reply marker has been taken.
+                // Per-packet cleanup, after any reply marker has been taken and
+                // a read burst cut short by an error has drained.
                 S_DONE: begin
-                    if (out_free) begin
+                    if (out_free && !st_busy) begin
                         if (done_pend)
                             stat_done <= 1'b1;
                         done_pend <= 1'b0;
@@ -894,12 +943,20 @@ module rmap_target #(
                         rc_valid  <= 1'b0;
                         acc_strb  <= 4'h0;
                         authed    <= 1'b0;
+                        rd_on     <= 1'b0;
                         state     <= S_HDR;
                     end
                 end
 
                 default: state <= S_HDR;
             endcase
+
+            // After the case: the word taken replaces the one just used up.
+            if (rd_take) begin
+                rc_word  <= st_rdata;
+                rc_valid <= !st_rerr;
+                mem_fail <= st_rerr;
+            end
 
             if (rx_fire && state != S_HDR)
                 post_hdr <= 1'b0;
@@ -913,40 +970,121 @@ module rmap_target #(
     end
 
     // ------------------------------------------------------------------
-    // AXI4-Lite master
+    // Memory master
     // ------------------------------------------------------------------
-    rmap_axil_master #(
-        .ADDR_WIDTH(ADDR_WIDTH)
-    ) u_axil (
-        .clk           (clk),
-        .rst           (rst),
-        .req           (mem_req),
-        .we            (mem_we),
-        .addr          (mem_addr),
-        .wdata         (mem_wdata),
-        .wstrb         (mem_wstrb),
-        .ack           (mem_ack),
-        .rdata         (mem_rdata),
-        .err           (mem_err),
-        .m_axi_awaddr  (m_axi_awaddr),
-        .m_axi_awprot  (m_axi_awprot),
-        .m_axi_awvalid (m_axi_awvalid),
-        .m_axi_awready (m_axi_awready),
-        .m_axi_wdata   (m_axi_wdata),
-        .m_axi_wstrb   (m_axi_wstrb),
-        .m_axi_wvalid  (m_axi_wvalid),
-        .m_axi_wready  (m_axi_wready),
-        .m_axi_bresp   (m_axi_bresp),
-        .m_axi_bvalid  (m_axi_bvalid),
-        .m_axi_bready  (m_axi_bready),
-        .m_axi_araddr  (m_axi_araddr),
-        .m_axi_arprot  (m_axi_arprot),
-        .m_axi_arvalid (m_axi_arvalid),
-        .m_axi_arready (m_axi_arready),
-        .m_axi_rdata   (m_axi_rdata),
-        .m_axi_rresp   (m_axi_rresp),
-        .m_axi_rvalid  (m_axi_rvalid),
-        .m_axi_rready  (m_axi_rready)
-    );
+    // Words touched by an incrementing access, in S_CHECK.
+    wire [24:0] span_c = {1'b0, h_len} + {23'd0, full_addr[1:0]} + 25'd3;
+
+    assign m_axi_awsize  = 3'b010;
+    assign m_axi_awburst = 2'b01;
+    assign m_axi_arsize  = 3'b010;
+    assign m_axi_arburst = 2'b01;
+
+    generate
+    if (MEM_BURST > 1) begin : g_axi4
+        // Unprivileged, secure, data access.
+        assign m_axi_awprot = 3'b000;
+        assign m_axi_arprot = 3'b000;
+
+        wire unused_span = &{1'b0, span_c[1:0]};
+
+        rmap_burst_master #(
+            .ADDR_WIDTH(ADDR_WIDTH),
+            .MEM_BURST (MEM_BURST)
+        ) u_burst (
+            .clk           (clk),
+            .rst           (rst),
+            .req           (mem_req),
+            .we            (mem_we),
+            .addr          (mem_addr),
+            .wdata         (mem_wdata),
+            .wstrb         (mem_wstrb),
+            .ack           (mem_ack),
+            .rdata         (mem_rdata),
+            .err           (mem_err),
+            .start         (state == S_CHECK),
+            .start_addr    (full_addr[ADDR_WIDTH-1:2]),
+            .start_words   (span_c[24:2]),
+            .stop          (mem_fail),
+            .busy          (st_busy),
+            .st_push       (st_push),
+            .st_room       (st_room),
+            .wr_end        (state != S_DATA && !st_push),
+            .st_werr       (st_werr),
+            .rd_en         (rd_on),
+            .st_pop        (rd_take),
+            .st_empty      (st_empty),
+            .st_rdata      (st_rdata),
+            .st_rerr       (st_rerr),
+            .m_axi_awaddr  (m_axi_awaddr),
+            .m_axi_awlen   (m_axi_awlen),
+            .m_axi_awvalid (m_axi_awvalid),
+            .m_axi_awready (m_axi_awready),
+            .m_axi_wdata   (m_axi_wdata),
+            .m_axi_wstrb   (m_axi_wstrb),
+            .m_axi_wlast   (m_axi_wlast),
+            .m_axi_wvalid  (m_axi_wvalid),
+            .m_axi_wready  (m_axi_wready),
+            .m_axi_bresp   (m_axi_bresp),
+            .m_axi_bvalid  (m_axi_bvalid),
+            .m_axi_bready  (m_axi_bready),
+            .m_axi_araddr  (m_axi_araddr),
+            .m_axi_arlen   (m_axi_arlen),
+            .m_axi_arvalid (m_axi_arvalid),
+            .m_axi_arready (m_axi_arready),
+            .m_axi_rdata   (m_axi_rdata),
+            .m_axi_rresp   (m_axi_rresp),
+            .m_axi_rvalid  (m_axi_rvalid),
+            .m_axi_rready  (m_axi_rready)
+        );
+    end else begin : g_axil
+        assign m_axi_awlen = 8'd0;
+        assign m_axi_arlen = 8'd0;
+        assign m_axi_wlast = 1'b1;
+
+        assign st_room  = 1'b1;
+        assign st_busy  = 1'b0;
+        assign st_werr  = 1'b0;
+        assign st_empty = 1'b1;
+        assign st_rdata = 32'h0;
+        assign st_rerr  = 1'b0;
+
+        wire unused_burst = &{1'b0, span_c, st_push, rd_on};
+
+        rmap_axil_master #(
+            .ADDR_WIDTH(ADDR_WIDTH)
+        ) u_axil (
+            .clk           (clk),
+            .rst           (rst),
+            .req           (mem_req),
+            .we            (mem_we),
+            .addr          (mem_addr),
+            .wdata         (mem_wdata),
+            .wstrb         (mem_wstrb),
+            .ack           (mem_ack),
+            .rdata         (mem_rdata),
+            .err           (mem_err),
+            .m_axi_awaddr  (m_axi_awaddr),
+            .m_axi_awprot  (m_axi_awprot),
+            .m_axi_awvalid (m_axi_awvalid),
+            .m_axi_awready (m_axi_awready),
+            .m_axi_wdata   (m_axi_wdata),
+            .m_axi_wstrb   (m_axi_wstrb),
+            .m_axi_wvalid  (m_axi_wvalid),
+            .m_axi_wready  (m_axi_wready),
+            .m_axi_bresp   (m_axi_bresp),
+            .m_axi_bvalid  (m_axi_bvalid),
+            .m_axi_bready  (m_axi_bready),
+            .m_axi_araddr  (m_axi_araddr),
+            .m_axi_arprot  (m_axi_arprot),
+            .m_axi_arvalid (m_axi_arvalid),
+            .m_axi_arready (m_axi_arready),
+            .m_axi_rdata   (m_axi_rdata),
+            .m_axi_rresp   (m_axi_rresp),
+            .m_axi_rvalid  (m_axi_rvalid),
+            .m_axi_rready  (m_axi_rready)
+        );
+    end
+    endgenerate
 
 endmodule

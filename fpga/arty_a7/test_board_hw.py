@@ -224,3 +224,13 @@ def test_host_driver(bus):
         assert rc == 0 and rsp[0] == STATUS_INVALID_KEY, (rc, rsp)
         rc, rsp, rx = host.transact(src, dst, READ_INC, addr, len(data), rx_cap=64, tid=tid + 3)
         assert rc == 0 and rx == data, (rc, rsp, rx)
+    # Node B's target uses bursts: 300 unaligned bytes over a 4 KiB boundary.
+    addr = bm.BASE["MEM_B"] + 0x2F63
+    data = bytes((0x35 + 7 * i) & 0xFF for i in range(300))
+    bus.write_block(addr - 3, [0] * 77)
+    rc, rsp, _ = host.transact("A", "B", WRITE | REPLY | INC, addr, 300, data, tid=0x900)
+    assert rc == 0 and rsp[:3] == (0, 0, 0), (rc, rsp)
+    got = b"".join(w.to_bytes(4, "little") for w in bus.read_block(addr - 3, 77))
+    assert got == bytes(3) + data + bytes(5), got.hex()
+    rc, rsp, rx = host.transact("A", "B", READ_INC, addr, 300, rx_cap=300, tid=0x901)
+    assert rc == 0 and rsp == (0, 0, 0, 0x901, 300) and rx == data, (rc, rsp, rx)

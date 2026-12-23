@@ -13,7 +13,8 @@ rmap_model.py: the node is checked byte for byte against gen740.
 - gen740_initiator_to_target: gen740 commands into the target. Each reply
   must equal the expected reply byte for byte, stat_done must report the
   expected status once per command, memory must hold the written data and
-  single-address writes must reach the bus byte by byte in order.
+  single-address writes must reach the bus byte by byte in order. With
+  MEM_BURST > 1 the same packets must give the same results over AXI4.
 - initiator_to_gen740_target: the initiator, given each command's
   parameters, must send gen740's command bytes. gen740's reply is fed back
   and the response (status, errors, rsp_len, read data) and any discard
@@ -30,7 +31,8 @@ from cocotb.clock import Clock
 from cocotb.triggers import ClockCycles, RisingEdge
 
 from rmap_model import EOP, Command, Memory
-from sim_models import AxilMemory, InitiatorDriver, NCharSink, NCharSource, heartbeat
+from sim_models import (InitiatorDriver, NCharSink, NCharSource, check_bursts_used, heartbeat,
+                        target_memory)
 
 CORPUS = json.loads((Path(__file__).resolve().parent / "interop" /
                      "gen740_corpus.json").read_text())
@@ -47,7 +49,7 @@ class Env:
         self.rx = NCharSource(dut, "s_axis", self.clk, stall, seed + 1)
         self.oth_out = NCharSink(dut, "m_oth", self.clk, 1.0, seed + 2)
         self.oth_in = NCharSource(dut, "s_oth", self.clk, 0.0, seed + 3)
-        self.axil = AxilMemory(dut, "m_axi", self.clk, self.mem, stall, seed + 4)
+        self.axil = target_memory(dut, self.clk, self.mem, stall, seed + 4)
         self.ini = InitiatorDriver(dut, self.clk, "", stall, 1.0 - stall, seed + 5)
         self.unexpected = []    # ini_stat_unexpected causes
         self.done = []          # tgt_stat_done statuses
@@ -93,7 +95,7 @@ def load(mem: Memory, chunks):
 
 
 def lane_writes(log) -> list[list[int]]:
-    """AXI-Lite writes as [address, byte] per strobed lane, in order."""
+    """Memory writes as [address, byte] per strobed lane, in order."""
     return [[aw + lane, (data >> (8 * lane)) & 0xFF]
             for aw, data, strb in log for lane in range(4) if strb >> lane & 1]
 
@@ -140,6 +142,7 @@ async def gen740_initiator_to_target(dut):
             assert lane_writes(env.axil.log[log0:]) == case["write_seq"], f"{name}: write order"
     await quiesce(env)
     assert len(env.done) == len(CORPUS["target"]), "extra stat_done"
+    check_bursts_used(dut, env.axil)
     assert env.unexpected == [], env.unexpected
 
 

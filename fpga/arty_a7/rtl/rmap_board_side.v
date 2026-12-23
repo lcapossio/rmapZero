@@ -8,7 +8,9 @@
  * an rmap_node_axil with PIO FIFOs (the configuration tb/rmap_spw_pair_tb.v
  * runs in simulation) or, with DMA = 1, an rmap_node_axil_dma. csr_* is the
  * SpaceWire core's register slave, rcsr_* the RMAP node's register slave and
- * mem_* the RMAP target's AXI4-Lite master. dcsr_* is the DMA's register
+ * mem_* the RMAP target's memory master: AXI4-Lite with DMA = 1; with DMA = 0
+ * the target uses 16-word AXI4 bursts, split here into AXI4-Lite beats, so
+ * that the board runs both modes. dcsr_* is the DMA's register
  * slave and dmem_* its memory master, whose AXI4 bursts are split into
  * AXI4-Lite beats for the board crossbar; without DMA both are idle. Non-RMAP traffic is discarded, nothing is sent on the
  * non-RMAP path, and the external authorisation and data-stream ports are
@@ -380,9 +382,20 @@ module rmap_board_side #(
         wire        s_wr_tready, m_rd_tvalid, m_rd_tlast;
         wire [7:0]  m_rd_tdata;
 
+        // Target memory port: AXI4 bursts, split for the crossbar below.
+        wire [31:0] t_awaddr, t_araddr, t_wdata, t_rdata;
+        wire [7:0]  t_awlen, t_arlen;
+        wire [2:0]  t_awsize, t_arsize, t_awprot, t_arprot;
+        wire [1:0]  t_awburst, t_arburst, t_bresp, t_rresp;
+        wire [3:0]  t_wstrb;
+        wire        t_awvalid, t_awready, t_wlast, t_wvalid, t_wready, t_bvalid, t_bready;
+        wire        t_arvalid, t_arready, t_rlast, t_rvalid, t_rready;
+        wire [0:0]  t_bid, t_rid;
+
         rmap_node_axil #(
             .ADDR_WIDTH     (32),
             .VERIFY_BYTES   (8),
+            .MEM_BURST      (16),
             .MAX_PATH       (8),
             .PIO_ENABLE     (1),
             .PIO_DEPTH_LOG2 (6)
@@ -434,25 +447,32 @@ module rmap_board_side #(
             .auth_len       (auth_len),
             .auth_ack       (1'b0),
             .auth_ok        (1'b0),
-            .m_axi_awaddr   (mem_awaddr),
-            .m_axi_awprot   (mem_awprot),
-            .m_axi_awvalid  (mem_awvalid),
-            .m_axi_awready  (mem_awready),
-            .m_axi_wdata    (mem_wdata),
-            .m_axi_wstrb    (mem_wstrb),
-            .m_axi_wvalid   (mem_wvalid),
-            .m_axi_wready   (mem_wready),
-            .m_axi_bresp    (mem_bresp),
-            .m_axi_bvalid   (mem_bvalid),
-            .m_axi_bready   (mem_bready),
-            .m_axi_araddr   (mem_araddr),
-            .m_axi_arprot   (mem_arprot),
-            .m_axi_arvalid  (mem_arvalid),
-            .m_axi_arready  (mem_arready),
-            .m_axi_rdata    (mem_rdata),
-            .m_axi_rresp    (mem_rresp),
-            .m_axi_rvalid   (mem_rvalid),
-            .m_axi_rready   (mem_rready),
+            .m_axi_awaddr   (t_awaddr),
+            .m_axi_awlen    (t_awlen),
+            .m_axi_awsize   (t_awsize),
+            .m_axi_awburst  (t_awburst),
+            .m_axi_awprot   (t_awprot),
+            .m_axi_awvalid  (t_awvalid),
+            .m_axi_awready  (t_awready),
+            .m_axi_wdata    (t_wdata),
+            .m_axi_wstrb    (t_wstrb),
+            .m_axi_wlast    (t_wlast),
+            .m_axi_wvalid   (t_wvalid),
+            .m_axi_wready   (t_wready),
+            .m_axi_bresp    (t_bresp),
+            .m_axi_bvalid   (t_bvalid),
+            .m_axi_bready   (t_bready),
+            .m_axi_araddr   (t_araddr),
+            .m_axi_arlen    (t_arlen),
+            .m_axi_arsize   (t_arsize),
+            .m_axi_arburst  (t_arburst),
+            .m_axi_arprot   (t_arprot),
+            .m_axi_arvalid  (t_arvalid),
+            .m_axi_arready  (t_arready),
+            .m_axi_rdata    (t_rdata),
+            .m_axi_rresp    (t_rresp),
+            .m_axi_rvalid   (t_rvalid),
+            .m_axi_rready   (t_rready),
             .s_wr_tdata     (8'h00),
             .s_wr_tvalid    (1'b0),
             .s_wr_tready    (s_wr_tready),
@@ -461,6 +481,65 @@ module rmap_board_side #(
             .m_rd_tready    (1'b0),
             .m_rd_tlast     (m_rd_tlast)
         );
+
+        rmap_board_axi2lite #(
+            .ID_WIDTH (1)
+        ) u_tgt_bridge (
+            .clk       (clk),
+            .rst       (rst),
+            .s_awid    (1'b0),
+            .s_arid    (1'b0),
+            .s_awaddr  (t_awaddr),
+            .s_awlen   (t_awlen),
+            .s_awsize  (t_awsize),
+            .s_awburst (t_awburst),
+            .s_awprot  (t_awprot),
+            .s_awvalid (t_awvalid),
+            .s_awready (t_awready),
+            .s_wdata   (t_wdata),
+            .s_wstrb   (t_wstrb),
+            .s_wlast   (t_wlast),
+            .s_wvalid  (t_wvalid),
+            .s_wready  (t_wready),
+            .s_bid     (t_bid),
+            .s_bresp   (t_bresp),
+            .s_bvalid  (t_bvalid),
+            .s_bready  (t_bready),
+            .s_araddr  (t_araddr),
+            .s_arlen   (t_arlen),
+            .s_arsize  (t_arsize),
+            .s_arburst (t_arburst),
+            .s_arprot  (t_arprot),
+            .s_arvalid (t_arvalid),
+            .s_arready (t_arready),
+            .s_rid     (t_rid),
+            .s_rdata   (t_rdata),
+            .s_rresp   (t_rresp),
+            .s_rlast   (t_rlast),
+            .s_rvalid  (t_rvalid),
+            .s_rready  (t_rready),
+            .m_awaddr  (mem_awaddr),
+            .m_awprot  (mem_awprot),
+            .m_awvalid (mem_awvalid),
+            .m_awready (mem_awready),
+            .m_wdata   (mem_wdata),
+            .m_wstrb   (mem_wstrb),
+            .m_wvalid  (mem_wvalid),
+            .m_wready  (mem_wready),
+            .m_bresp   (mem_bresp),
+            .m_bvalid  (mem_bvalid),
+            .m_bready  (mem_bready),
+            .m_araddr  (mem_araddr),
+            .m_arprot  (mem_arprot),
+            .m_arvalid (mem_arvalid),
+            .m_arready (mem_arready),
+            .m_rdata   (mem_rdata),
+            .m_rresp   (mem_rresp),
+            .m_rvalid  (mem_rvalid),
+            .m_rready  (mem_rready)
+        );
+
+        wire unused_tgt = &{1'b0, t_bid, t_rid, t_rlast};
         assign dcsr_awready = 1'd0;
         assign dcsr_wready = 1'd0;
         assign dcsr_bresp = 2'd0;

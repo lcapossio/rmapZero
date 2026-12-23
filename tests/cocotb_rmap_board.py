@@ -266,6 +266,15 @@ async def firmware_selftest_and_host(dut):
                                          key=bm.NODE_KEY[dst] ^ 0xFF, tid=tid + 2)
         assert rc == 0 and rsp[0] == 3, (rc, rsp)          # INVALID_KEY
         assert (await b.axi.read(addr, len(data))).data == data
+    # Node B's target uses bursts: 300 unaligned bytes over a 4 KiB boundary.
+    addr = bm.BASE["MEM_B"] + 0x2F63
+    data = bytes((0x35 + 7 * i) & 0xFF for i in range(300))
+    await b.axi.write(addr - 3, bytes(308))
+    rc, rsp, _ = await host.transact("A", "B", WRITE | REPLY | INC, addr, 300, data, tid=0x680)
+    assert rc == 0 and rsp[:3] == (0, 0, 0), (rc, rsp)
+    assert (await b.axi.read(addr - 3, 308)).data == bytes(3) + data + bytes(5)
+    rc, rsp, rx = await host.transact("A", "B", READ_INC, addr, 300, rx_cap=300, tid=0x681)
+    assert rc == 0 and rsp == (0, 0, 0, 0x681, 300) and rx == data, (rc, rsp, rx)
 
     # And the firmware runs its test again on request.
     await b.wr(SYS + bm.SYS_REGS["FW_CMD"], bm.FW_CMD_SELFTEST)

@@ -23,8 +23,8 @@ from cocotbext.axi import AxiLiteBus, AxiLiteMaster
 
 import rmap_model as rm
 from rmap_model import EEP, EOP, Command, Memory, TargetConfig, TargetModel
-from sim_models import (AxilCsrMaster, AxilMemory, NCharSink, NCharSource, Rmap,
-                        RmapCsrDriver, heartbeat)
+from sim_models import (AxilCsrMaster, NCharSink, NCharSource, Rmap, RmapCsrDriver, heartbeat,
+                        target_memory)
 
 PARAMS = json.loads(os.environ.get("RMAP_PARAMS", "{}"))
 MAX_PATH = PARAMS.get("MAX_PATH", 8)
@@ -43,7 +43,7 @@ class Env:
         for name in ("tdata", "tvalid", "tlast", "tuser"):
             getattr(dut, f"s_oth_{name}").value = 0
         self.mem = Memory()
-        self.axil = AxilMemory(dut, "m_axi", self.clk, self.mem, 0.3 if stall else 0.0, seed + 3)
+        self.axil = target_memory(dut, self.clk, self.mem, 0.3 if stall else 0.0, seed + 3)
         dut.auth_ack.value = 0
         dut.auth_ok.value = 0
         if hasattr(dut, "s_wr_tdata"):     # not on rmap_node_axil_dma

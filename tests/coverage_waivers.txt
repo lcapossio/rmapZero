@@ -10,6 +10,7 @@
 
 # FSM default arms: every state value is decoded, so they cannot be reached.
 rmap_axil_master.v | line | case | default: state <= S_IDLE;
+rmap_burst_master.v | line | case | default: state <= S_IDLE;
 rmap_initiator.v | line | case | default: tstate <= T_IDLE;
 rmap_initiator.v | line | case | default: rstate <= R_HDR;
 rmap_rx_demux.v | line | case | default: state <= S_COLLECT;

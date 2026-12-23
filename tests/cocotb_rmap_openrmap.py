@@ -33,6 +33,8 @@ delivered, with random back-pressure on every stream.
 
 from __future__ import annotations
 
+import json
+import os
 import random
 import sys
 from pathlib import Path
@@ -46,15 +48,16 @@ from cocotbext.axi import AxiBus, AxiRam
 import ecss_vectors as ev
 import rmap_model as rm
 from rmap_model import EOP, Command, Memory, TargetConfig, TargetModel
-from sim_models import (AxilMemory, InitiatorDriver, NCharSink, NCharSource, heartbeat,
-                        wait_ready)
+from sim_models import (InitiatorDriver, NCharSink, NCharSource, check_bursts_used, heartbeat,
+                        target_memory, wait_ready)
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "interop"))
 import openrmap_netlist  # noqa: E402
 
 R, W, V, I = rm.FLAG_REPLY, rm.CMD_WRITE, rm.FLAG_VERIFY, rm.FLAG_INC
 NODE_TLA, NODE_KEY = 0xFE, 0x5A
-NODE_CFG = TargetConfig(tla=NODE_TLA, key=NODE_KEY, addr_width=32, verify_bytes=8)
+NODE_CFG = TargetConfig(tla=NODE_TLA, key=NODE_KEY, addr_width=32, verify_bytes=8,
+                        mem_burst=json.loads(os.environ.get("RMAP_PARAMS", "{}")).get("MEM_BURST", 1))
 # omap_core as configured by its generics (openrmap_netlist.GENERICS and the
 # defaults): logical address 0xFE, key 0x00, 32-bit AXI address (the bench
 # memory decodes 16 bits; random addresses stay below 64 KiB), 256-byte
@@ -211,7 +214,7 @@ class Env:
         self.rng = random.Random(seed)
         # rmap_node side
         self.mem = Memory()
-        self.axil = AxilMemory(dut, "m_axi", clk, self.mem, stall, seed + 1)
+        self.axil = target_memory(dut, clk, self.mem, stall, seed + 1)
         self.ini = InitiatorDriver(dut, clk, "", stall, 1.0 - stall, seed + 2)
         self.oth = NCharSink(dut, "m_oth", clk, 1.0, seed + 3)
         # omap_core side
@@ -504,6 +507,7 @@ async def random_omap_initiator_to_node(dut):
         await omap_to_node(env, rng, shadow, n)
     await env.quiesce()
     assert env.node_unexpected == [], env.node_unexpected
+    check_bursts_used(dut, env.axil)
 
 
 async def omap_batch_to_node(env, rng, shadow: Memory, n0: int, k: int):
