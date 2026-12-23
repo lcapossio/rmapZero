@@ -1,0 +1,8 @@
+// Copyright (C) 2026 Leonardo Capossio - bard0 design
+// SPDX-License-Identifier: Apache-2.0
+// Author: Leonardo Capossio - bard0 design - hello@bard0.com
+//
+// No coverage counters in OpenRMAP's netlist (openrmap bench): only rtl/ is
+// reported, and the counters make that bench several times slower.
+`verilator_config
+coverage_off -file "*/omap_core.v"

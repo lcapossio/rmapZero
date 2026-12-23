@@ -2,39 +2,56 @@
 # SPDX-License-Identifier: Apache-2.0
 # Author: Leonardo Capossio - bard0 design - hello@bard0.com
 #
-# Lint, the cocotb regression and Verilator code coverage on every push and
-# pull request.
+# Lint, the cocotb regression and Verilator code coverage on every pull
+# request and on main. The regression and coverage run in parts, in parallel;
+# a change to documentation only (docs/, *.md) runs the lint job alone.
 
 name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
 jobs:
-  lint:
+  lint:                             # and the checks that take no simulator
     runs-on: ubuntu-24.04
+    outputs:
+      full: ${{ steps.scope.outputs.full }}
     steps:
       - uses: actions/checkout@v7
         with:
           submodules: true          # spacewire_reloaded, fcapz, axidmaZero (non-recursive)
+          fetch-depth: 0            # the scope step compares with an earlier commit
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
+      - name: Scope (full, or documentation only)
+        id: scope
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before || 'none' }}
+        run: python build.py ci-scope "$BASE" | tee -a "$GITHUB_OUTPUT"
       - name: Install tools
         run: |
           sudo apt-get update
           sudo apt-get install -y iverilog verilator
           iverilog -V 2>&1 | head -n 1
           verilator --version
-          python -m pip install ruff==0.14.2
+          python -m pip install ruff==0.14.2 -r requirements-dev.txt
       - name: Lint
         run: python build.py lint --runner local
+      - name: Model, register map and board map
+        run: python -m pytest tests/test_model.py tests/test_regmap.py tests/test_board_map.py -v
 
   test:
     needs: lint                     # lint gates the regression
+    if: needs.lint.outputs.full == 'true'
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -49,8 +66,9 @@ jobs:
           ghdl --version | head -n 1
           python -m pip install -r requirements-dev.txt
       - name: Regression
-        run: python build.py test --runner local --no-lint -v   # lint is its own job
+        run: python build.py test --runner local --no-lint -v --shard "${{ matrix.part }}/${{ strategy.job-total }}"
       - name: Interoperability corpus is reproducible
+        if: matrix.part == 1
         run: |
           python build.py interop --runner local
           git diff --exit-code tests/interop/gen740_corpus.json
@@ -58,15 +76,18 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: cocotb-results
+          name: cocotb-results-${{ matrix.part }}
           path: sim_build/*/results.xml
           if-no-files-found: ignore
 
-  coverage:
+  coverage-run:
     needs: lint
+    if: needs.lint.outputs.full == 'true'
     runs-on: ubuntu-24.04
-    env:
-      VERILATOR_VERSION: v5.048     # coverage needs 5.046 or later; Ubuntu ships 5.020
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -77,28 +98,36 @@ jobs:
       - name: Install tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y ghdl help2man flex bison libfl-dev zlib1g-dev autoconf
+          sudo apt-get install -y ghdl
           python -m pip install -r requirements-dev.txt
-      - name: Cache Verilator
-        id: verilator-cache
-        uses: actions/cache@v6
+      - uses: ./.github/actions/verilator
+      - name: Benches with coverage
+        run: python build.py coverage --runner local --shard "${{ matrix.part }}/${{ strategy.job-total }}"
+      - name: Upload coverage data
+        uses: actions/upload-artifact@v7
         with:
-          path: ~/verilator
-          key: verilator-${{ env.VERILATOR_VERSION }}-ubuntu-24.04
-      - name: Build Verilator
-        if: steps.verilator-cache.outputs.cache-hit != 'true'
-        run: |
-          git clone --depth 1 --branch "$VERILATOR_VERSION" https://github.com/verilator/verilator.git /tmp/verilator
-          cd /tmp/verilator
-          autoconf
-          ./configure --prefix="$HOME/verilator"
-          make -j"$(( ($(nproc) + 1) / 2 ))"   # half the cores
-          make install
+          name: coverage-part-${{ matrix.part }}
+          path: sim_build/coverage/shard_*.dat
+          if-no-files-found: error
+
+  coverage:
+    needs: coverage-run
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: ./.github/actions/verilator
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: coverage-part-*
+          path: sim_build/coverage-parts
+          merge-multiple: true
       - name: Coverage (fails on a point missed and not waived)
-        run: |
-          export PATH="$HOME/verilator/bin:$PATH"
-          verilator --version
-          python build.py coverage --runner local
+        run: python build.py coverage --runner local --merge sim_build/coverage-parts
       - name: Upload coverage summary
         if: always()
         uses: actions/upload-artifact@v7

@@ -310,6 +310,8 @@ def cmd_test(args: argparse.Namespace) -> None:
         extra += ["-k", args.k]
     if args.verbose:
         extra += ["-v"]
+    if args.shard:
+        extra += ["--shard", args.shard]
     if where == "wsl":
         quoted = " ".join(shlex.quote(e) for e in extra)
         run_in_wsl(f"python3 -m pytest tests {quoted}".strip())
@@ -628,27 +630,59 @@ def coverage_report(points: dict[tuple, int]) -> str:
 
 def cmd_coverage(args: argparse.Namespace) -> None:
     """Run the regression under Verilator (5.046 or later) with coverage, merge the benches'
-    coverage.dat and summarise rtl/ (sim_build/coverage/)."""
+    coverage.dat and summarise rtl/ (sim_build/coverage/). CI splits it:
+    --shard K/N runs part K and leaves shard_K_of_N.dat, --merge DIR reports
+    on the N parts."""
     require_submodule()
     tools = ["verilator", "verilator_coverage"] + ([] if os.environ.get("GHDL") else ["ghdl"])
     if resolve_runner(args.runner, tools) == "wsl":
-        k = f" -k {shlex.quote(args.k)}" if args.k else ""
-        run_in_wsl(f"python3 build.py coverage --runner local{k}")
+        opts = "".join(f" {o} {shlex.quote(v)}" for o, v in
+                       (("-k", args.k), ("--shard", args.shard), ("--merge", args.merge)) if v)
+        run_in_wsl(f"python3 build.py coverage --runner local{opts}")
         return
     ver = subprocess.run(["verilator", "--version"], capture_output=True, text=True).stdout
     m = re.search(r"Verilator (\d+)\.(\d+)", ver)
     if not m or (int(m[1]), int(m[2])) < VERILATOR_FOR_COVERAGE:
         raise SystemExit(f"ERROR: coverage needs Verilator 5.046 or later (found: {ver.strip()})")
+    COVERAGE_DIR.mkdir(parents=True, exist_ok=True)
+    if args.merge:
+        coverage_summary(coverage_shards(Path(args.merge)), "parts", bool(args.k))
+        return
     for old in (ROOT / "sim_build").glob("verilator_*/coverage.dat"):
         old.unlink()
     # The board bench is left out: it needs the RISC-V firmware and fcapz,
     # and its RMAP node is exercised by the other benches.
     cmd = [sys.executable, "-m", "pytest", "tests/test_sim.py", "-k", args.k or "not board"]
+    if args.shard:
+        cmd += ["--shard", args.shard]
     print("+ SIM=verilator " + " ".join(cmd), flush=True)
     if subprocess.run(cmd, cwd=ROOT, env={**os.environ, "SIM": "verilator"}).returncode:
         raise SystemExit("ERROR: the regression failed under Verilator")
     dats = sorted((ROOT / "sim_build").glob("verilator_*/coverage.dat"))
-    COVERAGE_DIR.mkdir(parents=True, exist_ok=True)
+    if args.shard:
+        out = COVERAGE_DIR / f"shard_{args.shard.replace('/', '_of_')}.dat"
+        run(["verilator_coverage", "--write", out, *dats])
+    else:
+        coverage_summary(dats, "benches", bool(args.k))
+
+
+def coverage_shards(folder: Path) -> list[Path]:
+    """The shard_K_of_N.dat files of a split run; all N must be there."""
+    found = {p.name: p for p in folder.glob("shard_*_of_*.dat")}
+    totals = {name.rsplit("_", 1)[1] for name in found}
+    if len(totals) != 1:
+        raise SystemExit(f"ERROR: expected the parts of one split run in {folder}, "
+                         f"found: {sorted(found) or 'none'}")
+    n = int(totals.pop().removesuffix(".dat"))
+    missing = [name for name in (f"shard_{k}_of_{n}.dat" for k in range(1, n + 1))
+               if name not in found]
+    if missing:
+        raise SystemExit(f"ERROR: missing in {folder}: {', '.join(missing)}")
+    return sorted(found.values())
+
+
+def coverage_summary(dats: list[Path], what: str, subset: bool) -> None:
+    """Merge dats, write the report and check it against the waivers."""
     merged = COVERAGE_DIR / "merged.dat"
     run(["verilator_coverage", "--write", merged, *dats])
     points = coverage_points(merged)
@@ -656,16 +690,34 @@ def cmd_coverage(args: argparse.Namespace) -> None:
     (COVERAGE_DIR / "summary.txt").write_text(report)
     run(["verilator_coverage", "--annotate", COVERAGE_DIR / "annotated", "--annotate-min", "1",
          merged])
-    print(f"\nCoverage of rtl/ over {len(dats)} benches "
+    print(f"\nCoverage of rtl/ over {len(dats)} {what} "
           f"({COVERAGE_DIR.relative_to(ROOT).as_posix()}/summary.txt, annotated/):\n" + report)
     waivers = COVERAGE_WAIVERS.relative_to(ROOT).as_posix()
-    if args.k:
+    if subset:
         print(f"NOTE: {waivers} not checked (-k runs a subset)", flush=True)
         return
     errors = coverage_check(coverage_missed(points))
     if errors:
         raise SystemExit(f"ERROR: coverage does not match {waivers}:\n  " + "\n  ".join(errors))
     print(f"Every point missed is waived in {waivers}.", flush=True)
+
+
+# ---------------------------------------------------------------------------
+# ci-scope
+# ---------------------------------------------------------------------------
+
+def docs_only(files: list[str]) -> bool:
+    """True if every changed file is documentation (docs/ or Markdown)."""
+    return bool(files) and all(f.startswith("docs/") or f.endswith(".md") for f in files)
+
+
+def cmd_ci_scope(args: argparse.Namespace) -> None:
+    """Print full=false if only documentation changed since the commit base,
+    full=true otherwise, also when that cannot be told."""
+    r = subprocess.run(["git", "diff", "--name-only", "--no-renames", f"{args.base}...HEAD"],
+                       cwd=ROOT, capture_output=True, text=True)
+    full = r.returncode != 0 or not docs_only(r.stdout.splitlines())
+    print(f"full={'true' if full else 'false'}")
 
 
 def main() -> None:
@@ -686,12 +738,21 @@ def main() -> None:
         p.add_argument("-k", help="pytest -k expression (e.g. target, spw_pair)")
         p.add_argument("-v", "--verbose", action="store_true")
         p.add_argument("--no-lint", action="store_true", help="skip the lint step")
+        p.add_argument("--shard", metavar="K/N", help="run part K of N of the tests")
         p.set_defaults(func=cmd_test)
 
     p = sub.add_parser("coverage", help="regression under Verilator with code coverage of rtl/")
     p.add_argument("--runner", choices=["auto", "local", "wsl"], default="auto", help=runner_help)
     p.add_argument("-k", help="pytest -k expression (default: every bench but board)")
+    part = p.add_mutually_exclusive_group()
+    part.add_argument("--shard", metavar="K/N",
+                      help="run part K of N; writes sim_build/coverage/shard_K_of_N.dat")
+    part.add_argument("--merge", metavar="DIR", help="report on the shard_*.dat files in DIR")
     p.set_defaults(func=cmd_coverage)
+
+    p = sub.add_parser("ci-scope", help="tell whether more than documentation changed")
+    p.add_argument("base", help="commit to compare HEAD with")
+    p.set_defaults(func=cmd_ci_scope)
 
     p = sub.add_parser("regs", help="regenerate sw/rmap_node_regs.h from sw/regmap.py")
     p.set_defaults(func=cmd_regs)
